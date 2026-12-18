@@ -25,6 +25,7 @@
 <div><label for="cmax">Anggota maks.</label><input id="cmax" type="number" min="2" value="2"></div>
 <div style="grid-column:span 2"><label for="csch">Jadwal (WIB, untuk hitung mundur)</label><input id="csch" type="datetime-local"></div></div>
 <label for="cd">Keterangan</label><input id="cd" maxlength="300">
+<label for="ccrit">Kriteria penilaian (satu per baris: <i>Nama | Nilai maksimum</i>)</label><textarea id="ccrit" rows="4" placeholder="Tajwid | 30&#10;Fashohah | 30&#10;Lagu | 40"></textarea>
 <label class="row"><input id="ca" type="checkbox" checked style="width:auto"> Cabang dibuka</label>
 <p id="cm" class="err"></p><div class="row"><button>Simpan cabang</button><button type="button" id="cx" class="ghost hide">Batal ubah</button></div></form>
 <div class="card scroll"><table><thead><tr><th>Cabang</th><th>Jenis</th><th>Jadwal</th><th>Terisi</th><th></th></tr></thead><tbody id="crows"></tbody></table></div></section>
@@ -38,9 +39,20 @@
 <div class="slot" aria-live="polite"><div class="no" id="dno">?</div><div class="nm" id="dnm">Tekan “Putar undian”</div><div id="dsub"></div></div>
 <h3 class="serif">Rekap nomor</h3><div id="drec"></div></section>
 
+<section id="t-jury" class="hide">
+<form id="jf" class="card"><h2 id="jft">Tambah juri</h2><input type="hidden" id="jid">
+<div class="g2"><div><label for="jc">Cabang lomba yang dinilai</label><select id="jc"></select></div><div><label for="jn">Nama juri</label><input id="jn" required maxlength="80"></div>
+<div><label for="ju">Username</label><input id="ju" required maxlength="30" autocomplete="off"></div>
+<div><label for="jp">Kata sandi (saat ubah: kosongkan bila tidak diganti)</label><input id="jp" autocomplete="off"></div></div>
+<p id="jm" class="err"></p><div class="row"><button>Simpan juri</button><button type="button" id="jx" class="ghost hide">Batal ubah</button></div>
+<p class="mut">Juri masuk melalui halaman <b>/judge.html</b>. Satu cabang boleh punya beberapa juri; nilai akhir adalah rata-rata total nilai semua juri.</p></form>
+<div class="card scroll"><table><thead><tr><th>Juri</th><th>Username</th><th>Cabang</th><th>Dinilai</th><th>Status</th><th></th></tr></thead><tbody id="jrows"></tbody></table></div>
+<div class="card"><h2>Rekap nilai</h2><select id="jr" style="max-width:340px"></select><div class="scroll"><table id="jres"></table></div></div></section>
+
 <section id="t-cert" class="hide"><div class="card"><h2>Piagam penghargaan</h2>
 <div class="row"><select id="kc" style="max-width:340px"></select><button id="kp">Cetak piagam cabang ini</button><button id="kpa" class="ghost">Cetak semua</button></div>
-<p class="mut">Tentukan peringkat tiap peserta. Piagam hanya dicetak untuk yang peringkatnya sudah diisi (satu lembar per peserta).</p>
+<p id="kstat" class="mut"></p><div class="row"><label class="row">Juara <input id="rj" type="number" min="0" max="10" value="3" style="width:5rem"></label><label class="row">Harapan <input id="rh" type="number" min="0" max="10" value="0" style="width:5rem"></label><button id="rauto" class="ghost">Tetapkan peringkat otomatis dari nilai</button></div>
+<p class="mut">Tentukan peringkat tiap peserta (bisa diubah manual). Piagam hanya dicetak untuk yang peringkatnya sudah diisi (satu lembar per peserta).</p>
 <div class="scroll"><table><thead><tr><th>Sekolah</th><th>Peserta</th><th>Peringkat</th></tr></thead><tbody id="krows"></tbody></table></div></div>
 <form id="kf" class="card"><h2>Isi dan tanda tangan piagam</h2><div id="kfields"></div><p></p><button>Simpan template piagam</button> <span id="km" class="ok"></span></form></section>
 
@@ -57,7 +69,7 @@
 <script src="common.js"></script>
 <script>
 let D = {}, LOGOS = [];
-const TABS = [['reg', 'Pendaftar'], ['comp', 'Cabang lomba'], ['sch', 'Sekolah'], ['draw', 'Undian nomor'], ['cert', 'Piagam'], ['set', 'Pengaturan']];
+const TABS = [['reg', 'Pendaftar'], ['comp', 'Cabang lomba'], ['sch', 'Sekolah'], ['draw', 'Undian nomor'], ['jury', 'Juri & nilai'], ['cert', 'Piagam'], ['set', 'Pengaturan']];
 const RANKS = ['', 'JUARA 1', 'JUARA 2', 'JUARA 3', 'HARAPAN 1', 'HARAPAN 2', 'HARAPAN 3', 'PESERTA'];
 const CD = { fmt: '{n}/KKG-PAI SD/Kec.Ngr/VI/2026', start: 1, org: 'Kelompok Kerja Guru Pendidikan Agama Islam Sekolah Dasar (KKG PAI SD) Kecamatan Nagreg memberikan penghargaan kepada:',
   ev: 'Pada Pekan Keterampilan dan Seni Pendidikan Agama Islam (Pentas PAI)\njenjang Sekolah Dasar Tingkat Kecamatan Nagreg tahun 2026\nyang dilaksanakan pada tanggal 18 Mei 2026 di Kecamatan Nagreg.', date: 'Bandung, 22 Juni 2026',
@@ -90,12 +102,13 @@ async function load() {
   compOpts('#kc'); if (keep.k) $('#kc').value = keep.k; drawRank();
   const ct = cert(); CF.forEach(([k]) => $('#k_' + k).value = ct[k]);
   $('#s1').value = S.event_name; $('#s2').value = S.event_sub; $('#s3').value = S.event_date; $('#s4').value = S.event_place; $('#s5').value = S.contact;
-  $('#s6').checked = S.open === '1'; $('#s7').value = S.allow_overlap; $('#s8').value = S.number_scope; LOGOS = JSON.parse(S.logos || '[]'); drawLogos();
+  $('#s6').checked = S.open === '1'; $('#s7').value = S.allow_overlap; $('#s8').value = S.number_scope; LOGOS = JSON.parse(S.logos || '[]'); drawLogos(); drawJury();
 }
 function drawRank() {
   const id = +$('#kc').value;
   $('#krows').innerHTML = D.entries.filter(e => e.competition_id === id).map(e => `<tr><td>${esc(e.school)}</td><td>${e.members.map(esc).join('<br>')}</td>
     <td><select data-rk="${e.id}">${RANKS.map(r => `<option value="${r}" ${r === e.rank ? 'selected' : ''}>${r || '— tidak dapat piagam —'}</option>`).join('')}</select></td></tr>`).join('') || '<tr><td colspan="3" class="mut">Belum ada peserta di cabang ini.</td></tr>';
+  updKstat();
 }
 $('#kc').onchange = drawRank;
 function drawLogos() { $('#lgp').innerHTML = LOGOS.map((u, i) => `<span><img src="${u}" height="48" alt=""> <button class="sm bad" data-dl="${i}" type="button">×</button></span>`).join(''); }
@@ -111,7 +124,7 @@ $('#ctype').onchange();
 const resetC = () => { $('#cf').reset(); $('#cid').value = ''; $('#cft').textContent = 'Tambah cabang lomba'; $('#cx').classList.add('hide'); $('#ctype').onchange(); };
 $('#cx').onclick = resetC;
 $('#cf').onsubmit = async e => { e.preventDefault(); $('#cm').textContent = '';
-  const b = { name: $('#cn').value, type: $('#ctype').value, team_min: $('#cmin').value, team_max: $('#cmax').value, schedule: $('#csch').value, description: $('#cd').value, active: $('#ca').checked }, id = $('#cid').value;
+  const b = { name: $('#cn').value, type: $('#ctype').value, team_min: $('#cmin').value, team_max: $('#cmax').value, schedule: $('#csch').value, description: $('#cd').value, active: $('#ca').checked, criteria: critParse($('#ccrit').value) }, id = $('#cid').value;
   try { await api(id ? 'admin/competitions/' + id : 'admin/competitions', id ? 'PUT' : 'POST', b); resetC(); load(); } catch (x) { $('#cm').textContent = x.message; } };
 $('#sadd').onclick = async () => { await api('admin/schools', 'POST', { names: $('#sn').value }); $('#sn').value = ''; load(); };
 document.addEventListener('click', async e => {
@@ -122,8 +135,12 @@ document.addEventListener('click', async e => {
     if (t.ds && confirm('Hapus sekolah ini beserta seluruh pesertanya?')) { await api('admin/schools/' + t.ds, 'DELETE'); load(); }
     if (t.rs) { const s = D.schools.find(x => x.id == t.rs), n = prompt('Nama sekolah:', s.name); if (n) { await api('admin/schools/' + s.id, 'PUT', { name: n }); load(); } }
     if (t.dl) { LOGOS.splice(+t.dl, 1); drawLogos(); }
+    if (t.dj && confirm('Hapus juri ini beserta nilainya?')) { await api('admin/judges/' + t.dj, 'DELETE'); load(); }
+    if (t.ro && confirm('Buka kunci agar juri dapat mengubah nilai lagi?')) { await api('admin/judges/' + t.ro + '/reopen', 'POST'); load(); }
+    if (t.ej) { const j = D.judges.find(x => x.id == t.ej); $('#jid').value = j.id; $('#jc').value = j.competition_id; $('#jn').value = j.name; $('#ju').value = j.username; $('#jp').value = '';
+      $('#jft').textContent = 'Ubah juri'; $('#jx').classList.remove('hide'); scrollTo({ top: 0, behavior: 'smooth' }); }
     if (t.ec) { const c = D.competitions.find(x => x.id == t.ec);
-      $('#cid').value = c.id; $('#cn').value = c.name; $('#ctype').value = c.type; $('#cmin').value = c.team_min; $('#cmax').value = c.team_max; $('#csch').value = c.schedule; $('#cd').value = c.description; $('#ca').checked = !!c.active;
+      $('#cid').value = c.id; $('#cn').value = c.name; $('#ctype').value = c.type; $('#cmin').value = c.team_min; $('#cmax').value = c.team_max; $('#csch').value = c.schedule; $('#cd').value = c.description; $('#ca').checked = !!c.active; $('#ccrit').value = JSON.parse(c.criteria || '[]').map(k => k.name + ' | ' + k.max).join('\n');
       $('#ctype').onchange(); $('#cft').textContent = 'Ubah cabang lomba'; $('#cx').classList.remove('hide'); scrollTo({ top: 0, behavior: 'smooth' }); }
   } catch (x) { alert(x.message); }
 });
@@ -178,8 +195,48 @@ function printCerts(ents) {
   @media print{body{background:none}.p{margin:0}}</style>${pages}<script>onload=()=>setTimeout(()=>print(),500)<\/script>`);
   w.document.close();
 }
-$('#kp').onclick = () => printCerts(D.entries.filter(e => e.competition_id == $('#kc').value));
-$('#kpa').onclick = () => printCerts([...D.entries].sort((a, b) => a.competition_id - b.competition_id));
+$('#kp').onclick = () => { const cid = +$('#kc').value; if (!done(cid)) return alert('Piagam baru dapat dicetak setelah semua juri cabang ini menyelesaikan penilaian.'); printCerts(D.entries.filter(e => e.competition_id === cid)); };
+$('#kpa').onclick = () => { const l = D.entries.filter(e => done(e.competition_id)).sort((a, b) => a.competition_id - b.competition_id); if (!l.length) return alert('Belum ada cabang yang penilaiannya selesai.'); printCerts(l); };
+
+// ---- Juri & nilai ----
+function critParse(t) { return JSON.stringify(t.split('\n').map(l => l.split('|')).filter(a => a[0].trim()).map(a => ({ name: a[0].trim(), max: parseFloat(a[1]) || 100 }))); }
+function results(cid) {
+  const js = D.judges.filter(j => j.competition_id === cid);
+  const rows = D.entries.filter(e => e.competition_id === cid).map(e => {
+    const t = js.map(j => (D.scores.find(s => s.judge_id === j.id && s.entry_id === e.id) || {}).total), got = t.filter(x => x != null);
+    return { e, t, avg: got.length ? got.reduce((a, b) => a + b, 0) / got.length : null };
+  }).sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1));
+  rows.forEach(r => r.pos = r.avg == null ? null : 1 + rows.findIndex(x => x.avg === r.avg));
+  return { js, rows };
+}
+const done = cid => { const r = results(cid); return r.js.length > 0 && r.js.every(j => j.finished); };
+function updKstat() {
+  const cid = +$('#kc').value; if (!cid) return; const r = results(cid);
+  $('#kstat').innerHTML = r.js.length ? `Penilaian: ${r.js.filter(j => j.finished).length}/${r.js.length} juri selesai. ${done(cid) ? '<b class="ok">Piagam siap dicetak.</b>' : 'Piagam baru dapat dicetak setelah semua juri selesai.'}` : '<span class="err">Belum ada juri untuk cabang ini.</span>';
+}
+function drawJury() {
+  const cm = Object.fromEntries(D.competitions.map(c => [c.id, c])), keep = $('#jr').value;
+  compOpts('#jc'); compOpts('#jr'); if (keep) $('#jr').value = keep;
+  $('#jrows').innerHTML = D.judges.map(j => `<tr><td>${esc(j.name)}</td><td>${esc(j.username)}</td><td>${esc(cm[j.competition_id]?.name)}</td>
+    <td>${D.scores.filter(s => s.judge_id === j.id).length}/${D.entries.filter(e => e.competition_id === j.competition_id).length}</td><td>${j.finished ? '<span class="ok">Selesai (terkunci)</span>' : 'Belum selesai'}</td>
+    <td class="row"><button class="sm ghost" data-ej="${j.id}">Ubah</button>${j.finished ? `<button class="sm ghost" data-ro="${j.id}">Buka kunci</button>` : ''}<button class="sm bad" data-dj="${j.id}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="6" class="mut">Belum ada juri.</td></tr>';
+  const cid = +$('#jr').value, c = cm[cid]; if (!c) { $('#jres').innerHTML = ''; return; }
+  const r = results(cid);
+  $('#jres').innerHTML = `<thead><tr><th>Peringkat</th><th>No.</th><th>Sekolah</th><th>Peserta</th>${r.js.map(j => `<th>${esc(j.name)}${j.finished ? ' ✓' : ''}</th>`).join('')}<th>Rata-rata</th></tr></thead><tbody>` +
+    r.rows.map(x => `<tr><td>${x.pos ?? '–'}</td><td>${x.e.number ?? ''}</td><td>${esc(x.e.school)}</td><td>${x.e.members.map(esc).join(', ')}</td>${x.t.map(v => `<td>${v ?? '–'}</td>`).join('')}<td><b>${x.avg == null ? '–' : x.avg.toFixed(2)}</b></td></tr>`).join('') + '</tbody>';
+}
+$('#jr').onchange = drawJury;
+const resetJ = () => { $('#jf').reset(); $('#jid').value = ''; $('#jft').textContent = 'Tambah juri'; $('#jx').classList.add('hide'); $('#jm').textContent = ''; };
+$('#jx').onclick = resetJ;
+$('#jf').onsubmit = async e => { e.preventDefault(); const id = $('#jid').value;
+  const b = { competition_id: $('#jc').value, name: $('#jn').value, username: $('#ju').value, password: $('#jp').value };
+  try { await api(id ? 'admin/judges/' + id : 'admin/judges', id ? 'PUT' : 'POST', b); resetJ(); load(); } catch (x) { $('#jm').textContent = x.message; } };
+$('#rauto').onclick = async () => {
+  const cid = +$('#kc').value; if (!done(cid)) return alert('Semua juri cabang ini harus menyelesaikan penilaian terlebih dahulu.');
+  const nj = +$('#rj').value || 0, nh = +$('#rh').value || 0;
+  for (const r of results(cid).rows) { let k = ''; if (r.pos) { if (r.pos <= nj) k = 'JUARA ' + r.pos; else if (r.pos <= nj + nh) k = 'HARAPAN ' + (r.pos - nj); } await api('admin/entries/' + r.e.id, 'PUT', { rank: k }); }
+  load();
+};
 load();
 </script>
 </body></html>

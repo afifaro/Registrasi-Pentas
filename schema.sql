@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS competitions (
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
   type TEXT DEFAULT 'Individu', description TEXT DEFAULT '',
   team_min INTEGER DEFAULT 1, team_max INTEGER DEFAULT 1,
-  schedule TEXT DEFAULT '', active INTEGER DEFAULT 1);
+  schedule TEXT DEFAULT '', active INTEGER DEFAULT 1, criteria TEXT DEFAULT '[]');
 INSERT INTO competitions (name,type,team_min,team_max,schedule) VALUES
  ('Musabaqah Tilawatil Qur''an Putra','Individu',1,1,'2026-05-18T08:00'),
  ('Musabaqah Tilawatil Qur''an Putri','Individu',1,1,'2026-05-18T09:00'),
@@ -29,3 +29,12 @@ CREATE TABLE IF NOT EXISTS members (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
   school_id INTEGER NOT NULL, name TEXT NOT NULL, norm TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS judges (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, username TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, pass TEXT NOT NULL, finished INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS scores (
+  judge_id INTEGER NOT NULL REFERENCES judges(id) ON DELETE CASCADE,
+  entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+  scores TEXT NOT NULL, total REAL NOT NULL, PRIMARY KEY (judge_id, entry_id));

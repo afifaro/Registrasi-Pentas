@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Penilaian Juri</title><meta name="robots" content="noindex"><link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>input.sc{width:5.5rem;padding:.35rem}td.tot{font-weight:700;color:var(--g)}</style>
+</head>
+<body>
+<header class="hero" style="padding:1.2rem 1rem 1.6rem"><div class="wrap row sp"><div><p id="ev" style="margin:0"></p><h1 id="ttl" style="margin:0;font-size:1.6rem">Penilaian juri</h1></div>
+<button id="out" class="ghost hide">Keluar</button></div></header>
+<main class="wrap" style="padding:1.2rem 1rem 3rem">
+<form id="login" class="card" style="max-width:420px"><h2>Masuk juri</h2>
+<label for="un">Username</label><input id="un" required autocomplete="username"><label for="pw">Kata sandi</label><input id="pw" type="password" required autocomplete="current-password">
+<p id="lm" class="err"></p><button>Masuk</button></form>
+
+<div id="app" class="hide">
+  <div id="banner" class="card hide"></div>
+  <div class="card"><div class="row sp"><div><strong id="cn"></strong> <span class="tag" id="ct"></span><div class="mut" id="jn"></div></div>
+    <div class="row" id="tools"><button id="tpl" class="ghost sm">Unduh template Excel</button>
+      <label class="btn ghost sm" style="margin:0;border:1px solid var(--line)">Unggah rekap nilai<input id="up" type="file" accept=".xlsx,.xls,.csv" class="hide"></label></div></div>
+    <p class="mut" id="hint"></p></div>
+  <div class="card scroll"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
+  <p id="msg" role="alert"></p>
+  <div class="row" id="acts"><button id="save">Simpan nilai</button><button id="fin" class="ghost">Selesai menilai &amp; kunci</button></div>
+</div></main>
+<script src="common.js"></script>
+<script>
+let J, CR = [];
+const norm = s => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+const show = on => { $('#login').classList.toggle('hide', on); $('#app').classList.toggle('hide', !on); $('#out').classList.toggle('hide', !on); };
+const say = (t, ok) => { $('#msg').className = ok ? 'ok' : 'err'; $('#msg').textContent = t; };
+async function load() {
+  try { J = await api('judge/data'); } catch { return show(false); }
+  show(true); CR = J.competition.criteria; const lock = !J.started || J.judge.finished;
+  $('#ev').textContent = J.event; $('#cn').textContent = J.competition.name; $('#ct').textContent = J.competition.type; $('#jn').textContent = 'Juri: ' + J.judge.name;
+  $('#hint').textContent = CR.length ? 'Isi nilai tiap kriteria (0 sampai nilai maksimum). Nilai bisa diketik manual atau diunggah dari template Excel/CSV, lalu periksa dan klik Simpan.' : 'Kriteria penilaian cabang ini belum diatur oleh admin.';
+  const b = $('#banner'); b.classList.toggle('hide', !lock);
+  b.innerHTML = J.judge.finished ? '<b class="ok">Penilaian Anda sudah diselesaikan dan dikunci.</b> Hubungi admin bila perlu mengubah nilai.'
+    : `<b class="err">Penilaian belum dibuka.</b> Form nilai aktif mulai ${fmtDate(J.start_at + 'T00:00')}. <span class="ok" id="bcd"></span>`;
+  $('#th').innerHTML = `<tr><th>No.</th><th>Sekolah</th><th>Peserta</th>${CR.map(k => `<th>${esc(k.name)}<div class="mut">maks ${k.max}</div></th>`).join('')}<th>Total</th></tr>`;
+  $('#tb').innerHTML = J.entries.map(e => `<tr data-e="${e.id}"><td>${e.number ?? ''}</td><td>${esc(e.school)}</td><td>${e.members.map(esc).join('<br>')}</td>
+    ${CR.map((k, i) => `<td><input class="sc" type="number" min="0" max="${k.max}" step="0.01" data-k="${i}" value="${e.scores ? e.scores[i] : ''}" ${lock ? 'disabled' : ''} aria-label="${esc(k.name)} ${esc(e.school)}"></td>`).join('')}<td class="tot"></td></tr>`).join('')
+    || `<tr><td colspan="${4 + CR.length}" class="mut">Belum ada peserta pada cabang ini.</td></tr>`;
+  document.querySelectorAll('#tb tr[data-e]').forEach(tot);
+  ['#save', '#fin', '#tools'].forEach(s => $(s).classList.toggle('hide', lock && s !== '#tools' || (s === '#tools' && lock)));
+}
+function tot(tr) { const v = [...tr.querySelectorAll('input')].map(i => i.value === '' ? null : +i.value); tr.querySelector('.tot').textContent = v.some(x => x == null) ? '' : Math.round(v.reduce((a, b) => a + b, 0) * 100) / 100; }
+$('#tb').oninput = e => tot(e.target.closest('tr'));
+setInterval(() => { const el = $('#bcd'); if (el && J) el.textContent = cdText(ts(J.start_at + 'T00:00')); }, 1000);
+function collect() {
+  return [...document.querySelectorAll('#tb tr[data-e]')].map(tr => ({ entry_id: +tr.dataset.e, scores: [...tr.querySelectorAll('input')].map(i => i.value) }))
+    .filter(r => r.scores.length && r.scores.every(v => v !== ''));
+}
+async function save(quiet) {
+  const rows = collect(); if (!rows.length) { if (!quiet) say('Belum ada baris yang terisi lengkap.'); return false; }
+  try { const r = await api('judge/scores', 'PUT', { rows }); if (!quiet) say(`${r.saved} peserta tersimpan.`, 1); return true; } catch (x) { say(x.message); return false; }
+}
+$('#save').onclick = async () => { if (await save()) { const k = J.entries.length - collect().length; if (k) say(`Tersimpan. ${k} peserta belum lengkap/belum dinilai.`, 1); } };
+$('#fin').onclick = async () => {
+  if (!confirm('Selesai menilai? Setelah dikunci, nilai tidak dapat diubah kecuali admin membuka kunci.')) return;
+  if (!(await save(true))) return;
+  try { await api('judge/finish', 'POST'); load(); } catch (x) { say(x.message); }
+};
+$('#tpl').onclick = () => {
+  const ws = XLSX.utils.aoa_to_sheet([['No Peserta', 'Sekolah', 'Peserta', ...CR.map(k => k.name)], ...J.entries.map(e => [e.number ?? '', e.school, e.members.join(', '), ...CR.map(() => '')])]);
+  ws['!cols'] = [{ wch: 12 }, { wch: 34 }, { wch: 34 }, ...CR.map(() => ({ wch: 14 }))];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Nilai');
+  XLSX.writeFile(wb, 'Template-nilai-' + J.competition.name.replace(/[^\w]+/g, '_') + '.xlsx');
+};
+$('#up').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = '';
+  try {
+    const wb = XLSX.read(await f.arrayBuffer()), rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+    const idx = {}; J.entries.forEach(e => idx[norm(e.school)] = e.id); let ok = 0; const miss = [];
+    rows.forEach(r => {
+      const key = Object.keys(r).reduce((o, k) => (o[norm(k)] = r[k], o), {}), id = idx[norm(key['sekolah'])];
+      if (!id) { if (norm(key['sekolah'])) miss.push(key['sekolah']); return; }
+      const tr = document.querySelector(`#tb tr[data-e="${id}"]`); let filled = 0;
+      CR.forEach((k, i) => { const v = key[norm(k.name)]; if (v !== '' && v != null && !isNaN(+v)) { tr.querySelector(`input[data-k="${i}"]`).value = +v; filled++; } });
+      if (filled) ok++; tot(tr);
+    });
+    say(`${ok} peserta terisi dari file.${miss.length ? ' Sekolah tidak dikenali: ' + miss.join(', ') + '.' : ''} Periksa lalu klik "Simpan nilai".`, !miss.length);
+  } catch (x) { say('File tidak dapat dibaca. Gunakan template yang diunduh dari halaman ini.'); }
+};
+$('#login').onsubmit = async e => { e.preventDefault(); try { await api('judge/login', 'POST', { username: $('#un').value, password: $('#pw').value }); $('#pw').value = ''; load(); } catch (x) { $('#lm').textContent = x.message; } };
+$('#out').onclick = async () => { await api('judge/logout', 'POST'); show(false); };
+load();
+</script>
+</body></html>
