@@ -1,0 +1,18 @@
+# Aplikasi Pendaftaran Lomba Antar Sekolah (v2)
+
+Cloudflare Pages + Functions + D1. Tanpa build step.
+
+**Alur**
+- Admin (`/admin.html`): atur acara, tambah sekolah, tambah cabang lomba (Individu/Beregu, jumlah anggota, jadwal), undian nomor peserta, isi peringkat, cetak piagam, ekspor CSV.
+- Pembimbing (`/`): pilih sekolah (dari daftar admin), isi nama pembimbing, pilih cabang dari dropdown, isi nama peserta. Satu sekolah hanya bisa mengisi satu entri per cabang; peserta tidak boleh merangkap (bisa diubah admin di Pengaturan).
+- Beranda: hitung mundur acara dan tiap cabang, statistik, daftar peserta, rekap nomor peserta, unduh bukti PDF per sekolah.
+
+## Deploy via GitHub
+1. Upload semua file ke repositori GitHub.
+2. `npm install`, `npx wrangler login`, lalu `npx wrangler d1 create lomba-db`. Salin `database_id` ke `wrangler.toml`, commit dan push.
+3. `npm run db:remote` (atau tempel `schema.sql` di Dashboard, D1, Console). Jika memakai versi 1, jalankan dulu 3 baris DROP TABLE di bagian atas `schema.sql`.
+4. Dashboard Cloudflare, Workers & Pages, Create, Pages, Connect to Git. Build command kosong, output directory `public`.
+5. Settings, Variables and Secrets: tambahkan `ADMIN_PASSWORD` dan `SESSION_SECRET`. Pastikan binding D1 `DB` mengarah ke `lomba-db`.
+6. Retry deployment.
+
+Uji lokal: `npm install && npm run db:local && npm run dev` (admin: `admin123`).

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pendaftaran Lomba</title><link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+</head>
+<body>
+<header class="hero"><div class="wrap">
+  <div class="logos" id="logos"></div>
+  <p id="sub"></p><h1 id="ev">Memuat…</h1><p id="meta"></p>
+  <div class="cd" id="hcd"></div><p id="hcdn" class="mut" style="color:#d4eadd"></p>
+</div></header>
+<nav><div class="wrap"><a href="#cabang">Cabang lomba</a><a href="#daftar">Daftar</a><a href="#peserta">Peserta</a><a href="#nomor">Nomor peserta</a></div></nav>
+<main class="wrap">
+  <div class="stats" id="stats"></div>
+  <section id="cabang"><h2>Cabang lomba</h2><div class="grid" id="cgrid"></div></section>
+
+  <section id="daftar"><h2>Pendaftaran peserta</h2>
+    <div id="closed" class="card err hide">Pendaftaran sedang ditutup.</div>
+    <form id="f" class="card">
+      <div class="g2"><div><label for="school">Sekolah</label><select id="school" required></select></div>
+      <div><label for="coach">Nama pembimbing</label><input id="coach" required maxlength="80"></div>
+      <div><label for="phone">No. HP / WhatsApp (opsional)</label><input id="phone" maxlength="20" inputmode="tel"></div></div>
+      <label for="csel">Cabang lomba</label>
+      <div class="row"><select id="csel" style="flex:1;min-width:200px"></select><button type="button" id="cadd" class="ghost">Tambah cabang</button></div>
+      <p id="sinfo" class="mut"></p>
+      <div id="elist"></div>
+      <p id="msg" role="alert" class="err"></p>
+      <button id="send">Kirim pendaftaran</button>
+    </form>
+  </section>
+
+  <section id="peserta"><h2>Peserta yang sudah mendaftar</h2>
+    <div class="card"><div class="row"><select id="pf" style="max-width:340px"></select><span class="mut" id="pc"></span></div>
+    <div class="scroll"><table><thead><tr><th>Sekolah</th><th>Cabang</th><th>Peserta</th><th>No.</th></tr></thead><tbody id="prow"></tbody></table></div></div>
+    <h3 class="serif">Status per sekolah</h3><div class="grid" id="sgrid"></div>
+  </section>
+
+  <section id="nomor"><h2>Rekap nomor peserta</h2><div id="nrec"></div></section>
+</main>
+<footer id="ft"></footer>
+<script src="common.js"></script>
+<script>
+let D, nextT = 0;
+const cmap = () => Object.fromEntries(D.competitions.map(c => [c.id, c]));
+async function init() {
+  D = await api('config'); const S = D.settings; document.title = S.event_name;
+  $('#ev').textContent = S.event_name; $('#sub').textContent = S.event_sub;
+  $('#meta').textContent = [fmtDate(S.event_date), S.event_place].filter(Boolean).join(' · ');
+  $('#ft').textContent = S.contact;
+  $('#logos').innerHTML = JSON.parse(S.logos || '[]').map(u => `<img src="${u}" alt="">`).join('');
+  if (S.open !== '1') { $('#closed').classList.remove('hide'); $('#f').classList.add('hide'); }
+  const E = D.entries, active = new Set(E.map(e => e.school_id));
+  $('#stats').innerHTML = [[D.competitions.length, 'Cabang lomba'], [`${active.size}/${D.schools.length}`, 'Sekolah mendaftar'], [E.length, 'Entri terdaftar'], [E.reduce((a, e) => a + e.members.length, 0), 'Peserta']]
+    .map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('');
+  $('#cgrid').innerHTML = D.competitions.map(c => {
+    const n = E.filter(e => e.competition_id === c.id).length, pct = D.schools.length ? Math.round(n / D.schools.length * 100) : 0;
+    return `<div class="card cc"><span class="tag">${typeLabel(c)}</span><h3>${esc(c.name)}</h3><div class="mut">${esc(c.description)}</div>
+      ${c.schedule ? `<div class="mut">${fmtDate(c.schedule)}</div><div class="ok" data-t="${ts(c.schedule)}"></div>` : ''}
+      <div class="bar"><i style="width:${pct}%"></i></div><div class="mut">${n} dari ${D.schools.length} sekolah sudah mengisi</div></div>`;
+  }).join('') || '<p class="mut">Belum ada cabang lomba.</p>';
+  $('#school').innerHTML = '<option value="">— pilih sekolah —</option>' + D.schools.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  drawCsel();
+  $('#pf').innerHTML = '<option value="">Semua cabang</option>' + D.competitions.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  drawPeserta(); drawSchools(); drawNomor();
+  nextT = ts(S.event_date); tick();
+}
+function tick() {
+  const d = Math.max(0, nextT - Date.now()), s = Math.floor(d / 1000);
+  $('#hcd').innerHTML = nextT ? [[Math.floor(s / 86400), 'hari'], [Math.floor(s % 86400 / 3600), 'jam'], [Math.floor(s % 3600 / 60), 'menit'], [s % 60, 'detik']].map(([n, l]) => `<div><b>${n}</b><span>${l}</span></div>`).join('') : '';
+  $('#hcdn').textContent = nextT ? (d ? 'menuju hari pelaksanaan' : 'Acara telah dimulai') : '';
+  document.querySelectorAll('[data-t]').forEach(e => e.textContent = cdText(+e.dataset.t));
+}
+setInterval(() => nextT && tick(), 1000);
+
+function freeComps() {
+  const sid = +$('#school').value, taken = new Set(D.entries.filter(e => e.school_id === sid).map(e => e.competition_id));
+  const inForm = new Set([...document.querySelectorAll('.entry')].map(x => +x.dataset.c));
+  return D.competitions.filter(c => !taken.has(c.id) && !inForm.has(c.id));
+}
+function drawCsel() {
+  const f = freeComps(), sid = $('#school').value;
+  $('#csel').innerHTML = f.map(c => `<option value="${c.id}">${esc(c.name)} — ${typeLabel(c)}</option>`).join('') || '<option value="">(tidak ada cabang tersisa)</option>';
+  $('#sinfo').textContent = sid ? `${D.competitions.length - f.length - document.querySelectorAll('.entry').length} cabang sudah terisi oleh sekolah ini; cabang yang sudah terisi tidak muncul di daftar.` : '';
+}
+$('#school').onchange = () => { $('#elist').innerHTML = ''; drawCsel(); };
+$('#cadd').onclick = () => {
+  const c = cmap()[$('#csel').value]; if (!c) return;
+  const d = document.createElement('div'); d.className = 'entry'; d.dataset.c = c.id;
+  d.innerHTML = `<div class="row sp"><strong>${esc(c.name)}</strong><button type="button" class="ghost sm">Hapus</button></div>` +
+    Array.from({ length: c.team_max }, (_, i) => `<label>${c.type === 'Individu' ? 'Nama peserta' : 'Anggota ' + (i + 1) + (i < c.team_min ? '' : ' (opsional)')}</label><input maxlength="80" ${i < c.team_min ? 'required' : ''}>`).join('');
+  d.querySelector('button').onclick = () => { d.remove(); drawCsel(); };
+  $('#elist').append(d); drawCsel(); d.querySelector('input').focus();
+};
+$('#f').onsubmit = async e => {
+  e.preventDefault(); $('#msg').textContent = '';
+  const entries = [...document.querySelectorAll('.entry')].map(x => ({ competition_id: +x.dataset.c, members: [...x.querySelectorAll('input')].map(i => i.value) }));
+  if (!entries.length) return $('#msg').textContent = 'Tambahkan minimal satu cabang lomba.';
+  $('#send').disabled = true;
+  try {
+    const sid = +$('#school').value;
+    await api('register', 'POST', { school_id: sid, coach: $('#coach').value, phone: $('#phone').value, entries });
+    await init(); $('#school').value = sid; $('#elist').innerHTML = ''; drawCsel();
+    $('#msg').className = 'ok'; $('#msg').innerHTML = 'Pendaftaran berhasil. <button type="button" class="ghost sm" id="dl">Unduh bukti sekolah (PDF)</button>';
+    $('#dl').onclick = () => proof(sid);
+  } catch (x) { $('#msg').className = 'err'; $('#msg').textContent = x.message; } finally { $('#send').disabled = false; }
+};
+function proof(sid) {
+  const s = D.schools.find(x => x.id === sid); downloadProof(s.name, D.entries.filter(e => e.school_id === sid), D.settings);
+}
+function drawPeserta() {
+  const f = +$('#pf').value, list = D.entries.filter(e => !f || e.competition_id === f);
+  $('#pc').textContent = list.length + ' entri';
+  $('#prow').innerHTML = list.map(e => `<tr><td>${esc(e.school)}</td><td>${esc(e.competition)}</td><td>${e.members.map(esc).join('<br>')}</td><td>${e.number ?? ''}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">Belum ada peserta.</td></tr>';
+}
+$('#pf').onchange = drawPeserta;
+function drawSchools() {
+  $('#sgrid').innerHTML = D.schools.map(s => {
+    const n = D.entries.filter(e => e.school_id === s.id).length;
+    return `<div class="card cc" style="margin:0"><strong>${esc(s.name)}</strong><div class="bar"><i style="width:${D.competitions.length ? n / D.competitions.length * 100 : 0}%"></i></div>
+      <div class="row sp"><span class="mut">${n} dari ${D.competitions.length} cabang</span>${n ? `<button class="ghost sm" onclick="proof(${s.id})">Unduh bukti</button>` : '<span class="mut">belum mendaftar</span>'}</div></div>`;
+  }).join('');
+}
+function drawNomor() {
+  const out = D.competitions.map(c => {
+    const l = D.entries.filter(e => e.competition_id === c.id && e.number != null).sort((a, b) => a.number - b.number);
+    return l.length ? `<div class="card"><h3 class="serif" style="margin-top:0">${esc(c.name)}</h3><table><tbody>${l.map(e => `<tr><td style="width:3.5rem"><b class="serif" style="font-size:1.3rem;color:var(--g)">${e.number}</b></td><td>${esc(e.school)}</td><td>${e.members.map(esc).join(', ')}</td></tr>`).join('')}</tbody></table></div>` : '';
+  }).join('');
+  $('#nrec').innerHTML = out || '<p class="mut">Nomor peserta akan tampil di sini setelah undian dilakukan panitia.</p>';
+}
+init().catch(e => $('#ev').textContent = e.message);
+</script>
+</body></html>

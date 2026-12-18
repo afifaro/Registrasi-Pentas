@@ -1,0 +1,11 @@
+{
+  "name": "pendaftaran-lomba-sekolah",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler pages dev public --d1=DB --binding ADMIN_PASSWORD=admin123 --binding SESSION_SECRET=rahasia-lokal",
+    "db:local": "wrangler d1 execute lomba-db --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute lomba-db --remote --file=schema.sql"
+  },
+  "devDependencies": { "wrangler": "^3.90.0" }
+}

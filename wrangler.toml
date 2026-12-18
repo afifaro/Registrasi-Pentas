@@ -1,0 +1,8 @@
+name = "pendaftaran-lomba"
+compatibility_date = "2024-11-01"
+pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lomba-db"
+database_id = "GANTI-DENGAN-DATABASE-ID-DARI-WRANGLER-D1-CREATE"

@@ -1,0 +1,31 @@
+-- Versi 2. Jika sebelumnya memakai versi 1, jalankan dulu:
+-- DROP TABLE IF EXISTS entries; DROP TABLE IF EXISTS registrations; DROP TABLE IF EXISTS competitions;
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+INSERT OR IGNORE INTO settings VALUES
+ ('event_name','PENTAS PAI Tingkat SD Kecamatan Nagreg'),
+ ('event_sub','Pekan Keterampilan dan Seni Pendidikan Agama Islam'),
+ ('event_date','2026-05-18T07:30'),('event_place','Kecamatan Nagreg'),
+ ('contact','Panitia: 08xx-xxxx-xxxx'),('open','1'),
+ ('allow_overlap','0'),('number_scope','competition'),('cert',''),('logos','[]');
+
+CREATE TABLE IF NOT EXISTS schools (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS competitions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+  type TEXT DEFAULT 'Individu', description TEXT DEFAULT '',
+  team_min INTEGER DEFAULT 1, team_max INTEGER DEFAULT 1,
+  schedule TEXT DEFAULT '', active INTEGER DEFAULT 1);
+INSERT INTO competitions (name,type,team_min,team_max,schedule) VALUES
+ ('Musabaqah Tilawatil Qur''an Putra','Individu',1,1,'2026-05-18T08:00'),
+ ('Musabaqah Tilawatil Qur''an Putri','Individu',1,1,'2026-05-18T09:00'),
+ ('Cerdas Cermat PAI','Beregu',3,3,'2026-05-18T10:30');
+CREATE TABLE IF NOT EXISTS entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
+  coach TEXT NOT NULL, phone TEXT DEFAULT '', number INTEGER, rank TEXT DEFAULT '',
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (school_id, competition_id));
+CREATE TABLE IF NOT EXISTS members (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+  school_id INTEGER NOT NULL, name TEXT NOT NULL, norm TEXT NOT NULL);
