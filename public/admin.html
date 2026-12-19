@@ -34,10 +34,16 @@
 <textarea id="sn" rows="4" placeholder="SDN Cilulu 02&#10;SDN Nagreg 01"></textarea><p></p><button id="sadd">Tambah sekolah</button></div>
 <div class="card scroll"><table><thead><tr><th>Sekolah</th><th>Entri</th><th></th></tr></thead><tbody id="srows"></tbody></table></div></section>
 
-<section id="t-draw" class="hide"><div class="card"><h2>Undian nomor peserta</h2>
-<p class="mut" id="dmode"></p><div class="row"><select id="dc" style="max-width:340px"></select><button id="spin">Putar undian</button><button id="dreset" class="ghost">Reset nomor</button></div></div>
-<div class="slot" aria-live="polite"><div class="no" id="dno">?</div><div class="nm" id="dnm">Tekan “Putar undian”</div><div id="dsub"></div></div>
-<h3 class="serif">Rekap nomor</h3><div id="drec"></div></section>
+<section id="t-draw" class="hide">
+<div class="card"><h2>Pengaturan undian</h2>
+<p class="mut">Undian dilakukan oleh sekolah di halaman beranda (bagian Undian), hanya saat izin undian dibuka di sini.</p>
+<div class="g2"><div><label for="dm">Mode penomoran</label><select id="dm"><option value="all">Satu nomor per sekolah, berlaku untuk semua cabang</option><option value="competition">Nomor terpisah untuk tiap cabang lomba</option></select></div>
+<div><label for="ds">Tampilan pemutar</label><select id="ds"><option value="wheel">Cakram berputar</option><option value="slot">Mesin angka (slot)</option><option value="cards">Kartu acak</option></select></div>
+<div id="dcw"><label for="dc">Cabang yang sedang diundi</label><select id="dc"></select></div>
+<div><label for="dw">Angka di cakram (kosongkan = otomatis 1 sampai jumlah peserta)</label><input id="dw" placeholder="mis. 1-20 atau 1,2,3,5-9" maxlength="300"></div></div>
+<div class="row" style="margin-top:.9rem"><button id="dsave">Simpan pengaturan undian</button><button id="dopen"></button><button id="dreset" class="ghost">Reset semua nomor (cakupan ini)</button><a class="btn ghost" href="/#undian" target="_blank">Buka halaman undian</a></div>
+<p id="dmsg" class="ok"></p><p class="mut" id="dnote"></p></div>
+<div class="card scroll"><h2>Rekap nomor undian</h2><table><thead><tr><th>Sekolah</th><th>Nomor</th><th></th></tr></thead><tbody id="drec"></tbody></table></div></section>
 
 <section id="t-jury" class="hide">
 <form id="jf" class="card"><h2 id="jft">Tambah juri</h2><input type="hidden" id="jid">
@@ -69,9 +75,13 @@
 <div class="g2"><div><label for="s3">Tanggal & jam pelaksanaan (WIB)</label><input id="s3" type="datetime-local"></div><div><label for="s4">Tempat</label><input id="s4" maxlength="300"></div></div>
 <label for="s5">Kontak panitia</label><input id="s5" maxlength="300">
 <div class="g2"><div><label for="s7">Peserta merangkap cabang lain</label><select id="s7"><option value="0">Tidak boleh</option><option value="1">Boleh</option></select></div>
-<div><label for="s8">Penomoran undian</label><select id="s8"><option value="competition">Per cabang lomba</option><option value="all">Satu urutan untuk semua cabang</option></select></div></div>
+</div>
 <label class="row"><input id="s6" type="checkbox" style="width:auto"> Pendaftaran dibuka</label>
 <label for="lg">Logo (tampil di beranda dan piagam; boleh beberapa)</label><input id="lg" type="file" accept="image/*" multiple><div class="row" id="lgp" style="margin:.5rem 0"></div>
+<h3 class="serif" style="margin:1.2rem 0 .2rem">Data peserta</h3>
+<div class="g2"><div><label for="sg">Pilihan kelas (mis. 1-5 atau 1,2,3)</label><input id="sg" maxlength="60"></div><div></div>
+<div><label for="sr">Foto rapor</label><select id="sr"><option value="0">Opsional</option><option value="1">Wajib</option></select></div>
+<div><label for="sx">Screenshot NISN</label><select id="sx"><option value="0">Opsional</option><option value="1">Wajib</option></select></div></div>
 <h3 class="serif" style="margin:1.2rem 0 .2rem">Tombol WhatsApp panitia</h3>
 <label for="wc">Jumlah tombol WA yang ditampilkan di beranda</label><select id="wc" style="max-width:160px"><option>0</option><option>1</option><option>2</option><option>3</option></select>
 <div id="wbox"></div><p></p>
@@ -100,20 +110,15 @@ async function load() {
   try { D = await api('admin/data'); } catch { return show(false); }
   show(true); const S = D.settings, E = D.entries, C = D.competitions, cn = Object.fromEntries(C.map(c => [c.id, c]));
   $('#rc').textContent = E.length;
-  $('#rows').innerHTML = E.map(e => `<tr><td>${esc(e.school)}</td><td>${esc(e.competition)}</td><td>${e.members.map(esc).join('<br>')}</td><td>${esc(e.coach)}<div class="mut">${esc(e.phone)}</div></td><td>${e.number ?? ''}</td>
+  $('#rows').innerHTML = E.map(e => `<tr><td>${esc(e.school)}</td><td>${esc(e.competition)}</td><td>${(e.mdetail || []).map(m => `${esc(m.name)}<div class="mut">NISN ${esc(m.nisn)} · Kls ${esc(m.grade)} ${m.hr ? `<a href="/api/admin/member/${m.id}/raport" target="_blank">rapor</a>` : ''} ${m.hn ? `<a href="/api/admin/member/${m.id}/nisn" target="_blank">ss-NISN</a>` : ''}</div>`).join('') || e.members.map(esc).join('<br>')}</td><td>${esc(e.coach)}<div class="mut">${esc(e.phone)}</div></td><td>${e.number ?? ''}</td>
     <td><button class="sm bad" data-de="${e.id}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="6" class="mut">Belum ada pendaftar.</td></tr>';
   $('#crows').innerHTML = C.map(c => `<tr><td>${esc(c.name)}${c.active ? '' : ' <span class="tag">tutup</span>'}</td><td>${typeLabel(c)}</td><td>${fmtDate(c.schedule) || '-'}</td>
     <td>${E.filter(e => e.competition_id === c.id).length}/${D.schools.length}</td><td class="row"><button class="sm ghost" data-ec="${c.id}">Ubah</button><button class="sm bad" data-dc="${c.id}">Hapus</button></td></tr>`).join('');
   $('#srows').innerHTML = D.schools.map(s => `<tr><td>${esc(s.name)}</td><td>${E.filter(e => e.school_id === s.id).length}</td><td class="row"><button class="sm ghost" data-rs="${s.id}">Ubah nama</button><button class="sm bad" data-ds="${s.id}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="3" class="mut">Belum ada sekolah. Tambahkan di atas.</td></tr>';
-  const all = S.number_scope === 'all';
-  $('#dmode').textContent = all ? 'Mode: satu urutan nomor untuk semua cabang lomba.' : 'Mode: nomor diundi per cabang lomba.';
-  compOpts('#dc'); $('#dc').classList.toggle('hide', all); if (keep.d) $('#dc').value = keep.d;
-  $('#drec').innerHTML = C.map(c => { const l = E.filter(e => e.competition_id === c.id).sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9));
-    return l.length ? `<div class="card"><strong>${esc(c.name)}</strong> <span class="mut">(${l.filter(e => e.number != null).length}/${l.length} bernomor)</span><table><tbody>${l.map(e => `<tr><td style="width:3rem"><b>${e.number ?? '–'}</b></td><td>${esc(e.school)}</td><td>${e.members.map(esc).join(', ')}</td></tr>`).join('')}</tbody></table></div>` : ''; }).join('') || '<p class="mut">Belum ada peserta.</p>';
   compOpts('#kc'); if (keep.k) $('#kc').value = keep.k; drawRank();
   const ct = cert(); CF.forEach(([k]) => $('#k_' + k).value = ct[k]);
   $('#s1').value = S.event_name; $('#s2').value = S.event_sub; $('#s3').value = S.event_date; $('#s4').value = S.event_place; $('#s5').value = S.contact;
-  $('#s6').checked = S.open === '1'; $('#s7').value = S.allow_overlap; $('#s8').value = S.number_scope; LOGOS = JSON.parse(S.logos || '[]'); drawLogos(); drawJury(); drawPlans(); loadWa();
+  $('#s6').checked = S.open === '1'; $('#s7').value = S.allow_overlap; $('#sg').value = S.grades || '1-6'; $('#sr').value = S.req_raport || '0'; $('#sx').value = S.req_nisnss || '0'; LOGOS = JSON.parse(S.logos || '[]'); drawLogos(); drawJury(); drawPlans(); loadWa(); drawAdmin();
 }
 function drawRank() {
   const id = +$('#kc').value;
@@ -161,29 +166,16 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => { if (e.target.dataset.rk) { await api('admin/entries/' + e.target.dataset.rk, 'PUT', { rank: e.target.value }); const en = D.entries.find(x => x.id == e.target.dataset.rk); en.rank = e.target.value; } });
 $('#ss').onclick = async () => {
   await api('admin/settings', 'PUT', { event_name: $('#s1').value, event_sub: $('#s2').value, event_date: $('#s3').value, event_place: $('#s4').value, contact: $('#s5').value,
-    open: $('#s6').checked ? '1' : '0', allow_overlap: $('#s7').value, number_scope: $('#s8').value, logos: JSON.stringify(LOGOS), wa: waCollect() });
+    open: $('#s6').checked ? '1' : '0', allow_overlap: $('#s7').value, grades: $('#sg').value, req_raport: $('#sr').value, req_nisnss: $('#sx').value, logos: JSON.stringify(LOGOS), wa: waCollect() });
   $('#sm').textContent = 'Tersimpan.'; load();
 };
 $('#kf').onsubmit = async e => { e.preventDefault(); const o = {}; CF.forEach(([k]) => o[k] = $('#k_' + k).value);
   await api('admin/settings', 'PUT', { cert: JSON.stringify(o) }); $('#km').textContent = 'Tersimpan.'; load(); };
 $('#csv').onclick = () => {
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', rows = [['Sekolah', 'Cabang', 'Jenis', 'Peserta', 'Pembimbing', 'HP', 'No. peserta', 'Peringkat']];
-  D.entries.forEach(e => rows.push([e.school, e.competition, e.type, e.members.join('; '), e.coach, e.phone, e.number, e.rank]));
+  D.entries.forEach(e => rows.push([e.school, e.competition, e.type, (e.mdetail || []).map(m => `${m.name} (NISN ${m.nisn}, Kelas ${m.grade})`).join('; '), e.coach, e.phone, e.number, e.rank]));
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv' })); a.download = 'pendaftar.csv'; a.click();
 };
-
-// ---- Undian ----
-$('#spin').onclick = async () => {
-  $('#spin').disabled = true; let r;
-  try { r = await api('admin/draw', 'POST', { competition_id: $('#dc').value }); } catch (x) { $('#spin').disabled = false; return alert(x.message); }
-  $('#dsub').textContent = ''; const pool = r.pool.length > 1 ? r.pool : [r.school];
-  let i = 0; const step = () => {
-    if (i++ < 28) { $('#dno').textContent = Math.ceil(Math.random() * 99); $('#dnm').textContent = pool[Math.floor(Math.random() * pool.length)]; setTimeout(step, 40 + i * i * 0.5); return; }
-    $('#dno').textContent = r.number; $('#dnm').textContent = r.school; $('#dsub').textContent = `${r.competition} · ${r.members.join(', ')} · sisa belum bernomor: ${r.left}`;
-    $('#spin').disabled = false; load();
-  }; step();
-};
-$('#dreset').onclick = async () => { if (confirm('Hapus semua nomor pada cakupan ini?')) { try { await api('admin/draw/reset', 'POST', { competition_id: $('#dc').value }); load(); } catch (x) { alert(x.message); } } };
 
 // ---- Cetak piagam ----
 function printCerts(ents) {
@@ -271,6 +263,24 @@ function loadWa() {
 }
 $('#wc').onchange = waShow;
 function waCollect() { return JSON.stringify([0, 1, 2].slice(0, +$('#wc').value).map(i => ({ label: $('#wl' + i).value, phone: $('#wp' + i).value, msg: $('#wm' + i).value })).filter(w => w.phone.trim())); }
+// ---- Undian ----
+function drawAdmin() {
+  const S = D.settings, d = D.draw, on = S.draw_open === '1';
+  $('#dm').value = S.number_scope; $('#ds').value = S.draw_style || 'wheel'; $('#dw').value = S.wheel_numbers || '';
+  $('#dc').innerHTML = '<option value="">— pilih cabang —</option>' + D.competitions.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join(''); $('#dc').value = S.draw_comp || '';
+  $('#dcw').classList.toggle('hide', S.number_scope === 'all');
+  $('#dopen').textContent = on ? 'Tutup izin undian' : 'Buka izin undian'; $('#dopen').className = on ? 'bad' : '';
+  $('#dnote').innerHTML = `Status: <b class="${on ? 'ok' : 'err'}">${on ? 'DIBUKA' : 'DITUTUP'}</b> · ${d.scope === 'all' ? 'satu nomor per sekolah untuk semua cabang' : 'cabang: ' + esc(d.comp_name || '(belum dipilih)')} · nomor tersisa di cakram: ${d.available.length}`;
+  $('#drec').innerHTML = d.items.map(i => `<tr><td>${esc(i.name)}</td><td><b>${i.number ?? '–'}</b></td><td>${i.number != null ? `<button class="sm ghost" data-rn="${i.id}">Reset</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="3" class="mut">Belum ada data untuk diundi.</td></tr>';
+}
+$('#dm').onchange = () => $('#dcw').classList.toggle('hide', $('#dm').value === 'all');
+$('#dsave').onclick = async () => { try { await api('admin/settings', 'PUT', { number_scope: $('#dm').value, draw_style: $('#ds').value, draw_comp: $('#dc').value, wheel_numbers: $('#dw').value });
+  $('#dmsg').textContent = 'Tersimpan.'; load(); } catch (x) { alert(x.message); } };
+$('#dopen').onclick = async () => { const on = D.settings.draw_open === '1';
+  if (!on && D.settings.number_scope !== 'all' && !D.settings.draw_comp) return alert('Pilih dan simpan dulu cabang yang akan diundi.');
+  await api('admin/settings', 'PUT', { draw_open: on ? '0' : '1' }); load(); };
+$('#dreset').onclick = async () => { if (confirm('Hapus semua nomor undian pada cakupan ini?')) { try { await api('admin/draw/reset', 'POST', {}); load(); } catch (x) { alert(x.message); } } };
+$('#drec').onclick = async e => { const id = e.target.dataset.rn; if (id && confirm('Reset nomor sekolah ini agar dapat memutar ulang?')) { await api('admin/draw/reset', 'POST', { school_id: id }); load(); } };
 load();
 </script>
 </body></html>

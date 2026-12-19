@@ -63,3 +63,19 @@ h2::before{content:"";display:inline-block;width:6px;height:1em;background:var(-
 .wa a:hover{background:#1ebe5b}.wa svg{background:#128c4a;border-radius:50%;padding:7px;box-sizing:content-box}
 @media(max-width:640px){.wa a{padding:.3rem}.wa a span{display:none}.cd div{min-width:60px}.cd b{font-size:1.5rem}}
 footer{padding-bottom:5rem}
+
+/* v5: undian, data peserta */
+.g3{display:grid;grid-template-columns:2fr 1.2fr .8fr;gap:0 .8rem}@media(max-width:640px){.g3{grid-template-columns:1fr}}
+.mb{background:#fff;border:1px solid var(--line);border-radius:8px;padding:.6rem .7rem;margin:.5rem 0}
+.dgrid{display:grid;grid-template-columns:minmax(280px,380px) 1fr;gap:1.4rem;align-items:start}@media(max-width:760px){.dgrid{grid-template-columns:1fr}}
+.wheelbox{position:relative;width:min(100%,360px);margin:.8rem auto}
+.wheelbox canvas{display:block;width:100%;border-radius:50%;box-shadow:0 0 0 8px var(--gold),0 0 0 12px var(--g),0 12px 30px rgba(0,0,0,.28)}
+.ptr{position:absolute;top:-18px;left:50%;transform:translateX(-50%);z-index:2;border-left:15px solid transparent;border-right:15px solid transparent;border-top:32px solid #b3261e;filter:drop-shadow(0 2px 2px #0006)}
+.hub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:22%;aspect-ratio:1;border-radius:50%;background:#fff;border:6px solid var(--gold);display:grid;place-items:center;font:700 1.5rem Georgia,serif;color:var(--g);box-shadow:0 2px 8px #0004}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:.4rem}
+.tile{aspect-ratio:1;display:grid;place-items:center;background:var(--g);color:var(--gold);border-radius:8px;font:700 1.2rem Georgia,serif;transition:transform .12s}
+.tile.hl{background:var(--gold);color:#3b2a00;transform:scale(1.1)}.tile.win{background:#fff;color:var(--g);box-shadow:0 0 0 4px var(--gold);transform:scale(1.2)}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:.5rem}
+.dn{display:flex;justify-content:space-between;align-items:center;gap:.5rem;text-align:left;width:100%}
+.dn.done{background:var(--gl);color:var(--g);opacity:1}.dn.done b{font:700 1.25rem Georgia,serif}
+.dres{text-align:center;min-height:2.4rem;margin-top:.6rem;font-size:1.05rem}

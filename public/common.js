@@ -27,8 +27,25 @@ function downloadProof(school, entries, st) {
     need(16 + e.members.length * 5.5);
     doc.setFont('helvetica', 'bold').text(`${i + 1}. ${e.competition} (${e.type})${e.number ? '  -  No. Peserta ' + e.number : ''}`, L, y); y += 5.5;
     doc.setFont('helvetica', 'normal').setFontSize(10).text('Pembimbing: ' + e.coach, L + 6, y); y += 5.5; doc.setFontSize(11);
-    e.members.forEach((n, j) => { doc.text(`${j + 1}. ${n}`, L + 8, y); y += 5.5; }); y += 3;
+    e.members.forEach((n, j) => { doc.text(`${j + 1}. ${n}${e.mgrades && e.mgrades[j] ? ' (Kelas ' + e.mgrades[j] + ')' : ''}`, L + 8, y); y += 5.5; }); y += 3;
   });
   need(40); y += 6; doc.setFontSize(10).text(doc.splitTextToSize('Simpan bukti ini dan tunjukkan kepada panitia saat daftar ulang. ' + (st.contact || ''), 170), L, y);
   doc.save('Bukti-' + school.replace(/[^\w]+/g, '_') + '.pdf');
+}
+
+// "1-5" atau "1,2,5-7" menjadi daftar
+function parseSet(t) {
+  const out = [];
+  String(t || '').split(',').forEach(p => { const q = p.trim(), m = q.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (m && +m[2] >= +m[1] && +m[2] - +m[1] < 500) for (let i = +m[1]; i <= +m[2]; i++) out.push(String(i)); else if (q) out.push(q); });
+  return [...new Set(out)];
+}
+// Kompres foto di browser sebelum diunggah
+function imgToData(f, max = 1100, q = 0.6) {
+  return new Promise((res, rej) => {
+    const im = new Image();
+    im.onload = () => { const r = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * r); c.height = Math.round(im.height * r);
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(im.src); res(c.toDataURL('image/jpeg', q)); };
+    im.onerror = () => rej(new Error('File gambar tidak dapat dibaca.')); im.src = URL.createObjectURL(f);
+  });
 }

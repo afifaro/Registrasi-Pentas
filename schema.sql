@@ -8,7 +8,7 @@ INSERT OR IGNORE INTO settings VALUES
  ('contact','Panitia: 08xx-xxxx-xxxx'),('open','1'),
  ('allow_overlap','0'),('number_scope','competition'),('cert',''),('logos','[]');
 
-CREATE TABLE IF NOT EXISTS schools (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS schools (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, draw_no INTEGER);
 CREATE TABLE IF NOT EXISTS competitions (
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
   type TEXT DEFAULT 'Individu', description TEXT DEFAULT '',
@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS entries (
 CREATE TABLE IF NOT EXISTS members (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
-  school_id INTEGER NOT NULL, name TEXT NOT NULL, norm TEXT NOT NULL);
+  school_id INTEGER NOT NULL, name TEXT NOT NULL, norm TEXT NOT NULL,
+  nisn TEXT DEFAULT '', grade TEXT DEFAULT '', raport TEXT DEFAULT '', nisn_ss TEXT DEFAULT '');
 
 CREATE TABLE IF NOT EXISTS judges (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -46,3 +47,6 @@ INSERT INTO plans (title,date,note) VALUES
  ('Musyawarah Progres PENTAS','2027-01-10T09:00','Evaluasi persiapan panitia dan sekolah.'),
  ('Musyawarah Sosialisasi PENTAS','2027-02-07T09:00','Sosialisasi juknis dan jadwal lomba.'),
  ('Technical Meeting','2027-03-06T09:00','Pengundian dan pembagian teknis lomba.');
+INSERT OR IGNORE INTO settings VALUES ('draw_open','0'),('draw_comp',''),('draw_style','wheel'),('wheel_numbers',''),('grades','1-6'),('req_raport','0'),('req_nisnss','0');
+CREATE UNIQUE INDEX IF NOT EXISTS ux_school_no ON schools(draw_no);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_entry_no ON entries(competition_id, number);

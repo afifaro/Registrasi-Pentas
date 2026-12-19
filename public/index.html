@@ -11,7 +11,7 @@
   <p id="sub"></p><h1 id="ev">Memuat…</h1><p id="meta"></p>
   <div class="cd" id="hcd"></div><p id="hcdn" class="mut" style="color:#d4eadd"></p><p id="nextp" class="nextp"></p>
 </div></header>
-<nav><div class="wrap"><a href="#cabang">Cabang lomba</a><a href="#rencana">Rencana</a><a href="#daftar">Daftar</a><a href="#peserta">Peserta</a><a href="#nomor">Nomor peserta</a></div></nav>
+<nav><div class="wrap"><a href="#cabang">Cabang lomba</a><a href="#rencana">Rencana</a><a href="#daftar">Daftar</a><a href="#peserta">Peserta</a><a href="#undian">Undian</a><a href="#nomor">Nomor peserta</a></div></nav>
 <main class="wrap">
   <div class="stats" id="stats"></div>
   <section id="rencana"><h2>Tahapan &amp; rencana kegiatan</h2><div class="tl" id="tl"></div></section>
@@ -38,6 +38,10 @@
     <h3 class="serif">Status per sekolah</h3><div class="grid" id="sgrid"></div>
   </section>
 
+  <section id="undian"><h2>Undian nomor peserta</h2><div class="card">
+    <p id="dstat" class="mut" style="margin-top:0"></p>
+    <div class="dgrid"><div><div id="dstage"></div><div id="dres" class="dres" aria-live="polite"></div></div>
+    <div><p class="mut" style="margin-top:0">Setiap sekolah menekan tombol bertuliskan nama sekolahnya untuk memutar. Nomor yang sudah keluar tidak akan muncul lagi.</p><div class="sgrid" id="dschools"></div></div></div></div></section>
   <section id="nomor"><h2>Rekap nomor peserta</h2><div id="nrec"></div></section>
 </main>
 <div class="wa" id="wa"></div>
@@ -65,7 +69,7 @@ async function init() {
   $('#school').innerHTML = '<option value="">— pilih sekolah —</option>' + D.schools.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
   drawCsel();
   $('#pf').innerHTML = '<option value="">Semua cabang</option>' + D.competitions.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
-  drawPeserta(); drawSchools(); drawNomor(); drawPlans(); drawWa();
+  drawPeserta(); drawSchools(); drawNomor(); drawPlans(); drawWa(); drawDraw();
   nextT = ts(S.event_date); tick();
 }
 function tick() {
@@ -90,24 +94,41 @@ function drawCsel() {
 $('#school').onchange = () => { $('#elist').innerHTML = ''; drawCsel(); };
 $('#cadd').onclick = () => {
   const c = cmap()[$('#csel').value]; if (!c) return;
+  const rr = D.settings.req_raport === '1', rn = D.settings.req_nisnss === '1', gl = parseSet(D.settings.grades || '1-6');
   const d = document.createElement('div'); d.className = 'entry'; d.dataset.c = c.id;
-  d.innerHTML = `<div class="row sp"><strong>${esc(c.name)}</strong><button type="button" class="ghost sm">Hapus</button></div>` +
-    Array.from({ length: c.team_max }, (_, i) => `<label>${c.type === 'Individu' ? 'Nama peserta' : 'Anggota ' + (i + 1) + (i < c.team_min ? '' : ' (opsional)')}</label><input maxlength="80" ${i < c.team_min ? 'required' : ''}>`).join('');
-  d.querySelector('button').onclick = () => { d.remove(); drawCsel(); };
-  $('#elist').append(d); drawCsel(); d.querySelector('input').focus();
+  d.innerHTML = `<div class="row sp"><strong>${esc(c.name)}</strong><button type="button" class="ghost sm del">Hapus cabang</button></div>` +
+    Array.from({ length: c.team_max }, (_, i) => { const req = i < c.team_min;
+      return `<div class="mb"><div class="mut"><b>${c.type === 'Individu' ? 'Peserta' : 'Anggota ' + (i + 1)}</b>${req ? '' : ' (opsional)'}</div>
+      <div class="g3"><div><label>Nama lengkap</label><input class="n" maxlength="80" ${req ? 'required' : ''}></div>
+      <div><label>NISN (10 digit)</label><input class="s" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" ${req ? 'required' : ''}></div>
+      <div><label>Kelas</label><select class="k" ${req ? 'required' : ''}><option value="">—</option>${gl.map(g => `<option>${esc(g)}</option>`).join('')}</select></div></div>
+      <div class="g2"><div><label>Foto rapor${rr ? ' (wajib)' : ' (opsional)'}</label><input class="r" type="file" accept="image/*" ${rr && req ? 'required' : ''}></div>
+      <div><label>Screenshot NISN${rn ? ' (wajib)' : ' (opsional)'}</label><input class="x" type="file" accept="image/*" ${rn && req ? 'required' : ''}></div></div></div>`; }).join('');
+  d.querySelector('.del').onclick = () => { d.remove(); drawCsel(); };
+  $('#elist').append(d); drawCsel(); d.querySelector('.n').focus();
 };
 $('#f').onsubmit = async e => {
-  e.preventDefault(); $('#msg').textContent = '';
-  const entries = [...document.querySelectorAll('.entry')].map(x => ({ competition_id: +x.dataset.c, members: [...x.querySelectorAll('input')].map(i => i.value) }));
-  if (!entries.length) return $('#msg').textContent = 'Tambahkan minimal satu cabang lomba.';
-  $('#send').disabled = true;
+  e.preventDefault(); const msg = $('#msg'); msg.className = 'err'; msg.textContent = '';
+  const blocks = [...document.querySelectorAll('.entry')];
+  if (!blocks.length) return msg.textContent = 'Tambahkan minimal satu cabang lomba.';
+  $('#send').disabled = true; msg.className = 'mut'; msg.textContent = 'Memproses foto dan mengirim data…';
   try {
+    const entries = [];
+    for (const x of blocks) {
+      const members = [];
+      for (const mb of x.querySelectorAll('.mb')) {
+        const name = mb.querySelector('.n').value.trim(); if (!name) continue;
+        const rf = mb.querySelector('.r').files[0], xf = mb.querySelector('.x').files[0];
+        members.push({ name, nisn: mb.querySelector('.s').value, grade: mb.querySelector('.k').value, raport: rf ? await imgToData(rf) : '', nisn_ss: xf ? await imgToData(xf) : '' });
+      }
+      entries.push({ competition_id: +x.dataset.c, members });
+    }
     const sid = +$('#school').value;
     await api('register', 'POST', { school_id: sid, coach: $('#coach').value, phone: $('#phone').value, entries });
     await init(); $('#school').value = sid; $('#elist').innerHTML = ''; drawCsel();
-    $('#msg').className = 'ok'; $('#msg').innerHTML = 'Pendaftaran berhasil. <button type="button" class="ghost sm" id="dl">Unduh bukti sekolah (PDF)</button>';
+    msg.className = 'ok'; msg.innerHTML = 'Pendaftaran berhasil. <button type="button" class="ghost sm" id="dl">Unduh bukti sekolah (PDF)</button>';
     $('#dl').onclick = () => proof(sid);
-  } catch (x) { $('#msg').className = 'err'; $('#msg').textContent = x.message; } finally { $('#send').disabled = false; }
+  } catch (x) { msg.className = 'err'; msg.textContent = x.message; } finally { $('#send').disabled = false; }
 };
 function proof(sid) {
   const s = D.schools.find(x => x.id === sid); downloadProof(s.name, D.entries.filter(e => e.school_id === sid), D.settings);
@@ -115,7 +136,7 @@ function proof(sid) {
 function drawPeserta() {
   const f = +$('#pf').value, list = D.entries.filter(e => !f || e.competition_id === f);
   $('#pc').textContent = list.length + ' entri';
-  $('#prow').innerHTML = list.map(e => `<tr><td>${esc(e.school)}</td><td>${esc(e.competition)}</td><td>${e.members.map(esc).join('<br>')}</td><td>${e.number ?? ''}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">Belum ada peserta.</td></tr>';
+  $('#prow').innerHTML = list.map(e => `<tr><td>${esc(e.school)}</td><td>${esc(e.competition)}</td><td>${e.members.map((n, i) => esc(n) + (e.mgrades && e.mgrades[i] ? ` <span class="mut">(Kelas ${esc(e.mgrades[i])})</span>` : '')).join('<br>')}</td><td>${e.number ?? ''}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">Belum ada peserta.</td></tr>';
 }
 $('#pf').onchange = drawPeserta;
 function drawSchools() {
@@ -126,11 +147,15 @@ function drawSchools() {
   }).join('');
 }
 function drawNomor() {
-  const out = D.competitions.map(c => {
+  let out = '';
+  if (D.draw.scope === 'all') {
+    const l = D.draw.items.filter(i => i.number != null).sort((a, b) => a.number - b.number);
+    out = l.length ? `<div class="card"><h3 class="serif" style="margin-top:0">Nomor undian sekolah (berlaku untuk semua cabang)</h3><table><tbody>${l.map(i => `<tr><td style="width:3.5rem"><b class="serif" style="font-size:1.3rem;color:var(--g)">${i.number}</b></td><td>${esc(i.name)}</td><td class="mut">${D.entries.filter(e => e.school_id === i.id).map(e => esc(e.competition)).join(', ')}</td></tr>`).join('')}</tbody></table></div>` : '';
+  } else out = D.competitions.map(c => {
     const l = D.entries.filter(e => e.competition_id === c.id && e.number != null).sort((a, b) => a.number - b.number);
     return l.length ? `<div class="card"><h3 class="serif" style="margin-top:0">${esc(c.name)}</h3><table><tbody>${l.map(e => `<tr><td style="width:3.5rem"><b class="serif" style="font-size:1.3rem;color:var(--g)">${e.number}</b></td><td>${esc(e.school)}</td><td>${e.members.map(esc).join(', ')}</td></tr>`).join('')}</tbody></table></div>` : '';
   }).join('');
-  $('#nrec').innerHTML = out || '<p class="mut">Nomor peserta akan tampil di sini setelah undian dilakukan panitia.</p>';
+  $('#nrec').innerHTML = out || '<p class="mut">Nomor peserta akan tampil di sini setelah undian dilakukan.</p>';
 }
 function cdShort(t) {
   const d = t - Date.now(); if (d <= 0) return 'Selesai';
@@ -149,6 +174,62 @@ function drawWa() {
   $('#wa').innerHTML = a.map(w => `<a href="https://wa.me/${w.phone}?text=${encodeURIComponent(w.msg || 'Assalamualaikum, saya ingin bertanya tentang ' + D.settings.event_name)}" target="_blank" rel="noopener" aria-label="WhatsApp: ${esc(w.label)}"><span>${esc(w.label)}</span>
     <svg viewBox="0 0 24 24" width="28" height="28" fill="#fff" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg></a>`).join('');
 }
+// ---------- Undian ----------
+let spinning = false, wrot = 0, lastKey = '';
+function wheelDraw(nums) {
+  const c = $('#wc'); if (!c) return; const x = c.getContext('2d'), S = c.width, R = S / 2, n = nums.length, a = 2 * Math.PI / (n || 1), cols = ['#0b5d3b', '#e0a82e', '#13804f'];
+  x.clearRect(0, 0, S, S);
+  if (!n) { x.fillStyle = '#9aa'; x.beginPath(); x.arc(R, R, R - 6, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = 'bold 54px Georgia'; x.textAlign = 'center'; x.fillText('Habis', R, R + 18); return; }
+  nums.forEach((v, i) => {
+    x.beginPath(); x.moveTo(R, R); x.arc(R, R, R - 6, -Math.PI / 2 + i * a, -Math.PI / 2 + (i + 1) * a); x.closePath(); x.fillStyle = cols[i % 3]; x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 3; x.stroke();
+    x.save(); x.translate(R, R); x.rotate(-Math.PI / 2 + (i + .5) * a); x.fillStyle = i % 3 === 1 ? '#3b2a00' : '#fff';
+    x.font = `bold ${Math.max(16, Math.min(58, 1500 / n * .7))}px Georgia`; x.textAlign = 'right'; x.textBaseline = 'middle'; x.fillText(v, R - 34, 0); x.restore();
+  });
+}
+function renderStage() {
+  const dr = D.draw, st = $('#dstage'), nums = dr.available;
+  if (dr.style === 'slot') st.innerHTML = `<div class="slot"><div class="no" id="sno">?</div><div class="nm" id="snm">${nums.length ? 'Pilih sekolah untuk memutar' : 'Nomor habis'}</div></div>`;
+  else if (dr.style === 'cards') st.innerHTML = `<div class="tiles" id="tiles">${nums.slice(0, 80).map(() => '<div class="tile">?</div>').join('') || '<p class="mut">Nomor habis</p>'}</div>`;
+  else { st.innerHTML = '<div class="wheelbox"><div class="ptr"></div><canvas id="wc" width="640" height="640"></canvas><div class="hub" id="hub">?</div></div>'; wrot = 0; wheelDraw(nums); }
+}
+function drawDraw() {
+  const dr = D.draw, left = dr.available.length;
+  $('#dstat').innerHTML = dr.open ? `<b class="ok">Undian dibuka.</b> ${dr.scope === 'all' ? 'Satu nomor undian berlaku untuk semua cabang lomba.' : 'Cabang yang diundi: <b>' + esc(dr.comp_name) + '</b>.'} Sisa nomor: ${left}.`
+    : '<b>Undian belum dibuka.</b> Menunggu izin dari panitia.';
+  const key = dr.style + '|' + dr.available.join(',');
+  if (!spinning && key !== lastKey) { lastKey = key; renderStage(); }
+  $('#dschools').innerHTML = dr.items.map(i => i.number != null ? `<button class="dn done" disabled><span>${esc(i.name)}</span><b>No. ${i.number}</b></button>`
+    : `<button class="dn" data-sid="${i.id}" ${dr.open && left && !spinning ? '' : 'disabled'}><span>▶ Putar: ${esc(i.name)}</span></button>`).join('') || '<p class="mut">Belum ada sekolah atau peserta yang dapat diundi.</p>';
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function animate(style, nums, n, school) {
+  if (style === 'slot') { for (let i = 1; i <= 30; i++) { $('#sno').textContent = nums[Math.floor(Math.random() * nums.length)]; $('#snm').textContent = school; await wait(40 + i * i * .6); } $('#sno').textContent = n; }
+  else if (style === 'cards') {
+    const t = [...document.querySelectorAll('#tiles .tile')]; if (!t.length) return; let prev = null;
+    for (let i = 1; i <= 26; i++) { prev && prev.classList.remove('hl'); prev = t[Math.floor(Math.random() * t.length)]; prev.classList.add('hl'); await wait(50 + i * i * .7); }
+    prev.classList.remove('hl'); const w = t[Math.floor(Math.random() * t.length)]; w.classList.add('win'); w.textContent = n;
+  } else {
+    const c = $('#wc'), idx = nums.indexOf(n); if (idx < 0) return;
+    const seg = 360 / nums.length, center = (idx + .5) * seg, jit = (Math.random() - .5) * seg * .7;
+    wrot = (Math.floor(wrot / 360) + 7) * 360 + 360 - center + jit;
+    c.style.transition = 'transform 6s cubic-bezier(.12,.62,.1,1)'; c.style.transform = `rotate(${wrot}deg)`; await wait(6200); $('#hub').textContent = n;
+  }
+}
+async function spinFor(sid) {
+  if (spinning) return; const nums = D.draw.available.slice(), style = D.draw.style;
+  spinning = true; $('#dres').textContent = ''; document.querySelectorAll('.dn').forEach(b => b.disabled = true);
+  let r;
+  try { r = await api('draw', 'POST', { school_id: sid }); } catch (x) { spinning = false; $('#dres').innerHTML = `<span class="err">${esc(x.message)}</span>`; await refresh(); return; }
+  await animate(style, nums, r.number, r.school);
+  $('#dres').innerHTML = `🎉 <b>${esc(r.school)}</b> mendapat nomor <b class="serif" style="font-size:1.7rem;color:var(--g)">${r.number}</b>`;
+  await wait(1200); spinning = false; await refresh();
+}
+$('#dschools').onclick = e => { const b = e.target.closest('[data-sid]'); if (b && !b.disabled) spinFor(+b.dataset.sid); };
+async function refresh() {
+  if (spinning) return;
+  try { const d = await api('config'); Object.assign(D, { draw: d.draw, entries: d.entries, schools: d.schools, settings: d.settings }); drawDraw(); drawNomor(); drawSchools(); } catch {}
+}
+setInterval(refresh, 8000);
 init().catch(e => $('#ev').textContent = e.message);
 </script>
 </body></html>

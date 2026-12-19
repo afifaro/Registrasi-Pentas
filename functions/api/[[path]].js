@@ -30,6 +30,25 @@ const crit = b => {
   let a = []; try { a = typeof b.criteria === 'string' ? JSON.parse(b.criteria || '[]') : b.criteria; } catch {}
   return JSON.stringify((Array.isArray(a) ? a : []).slice(0, 20).map(x => ({ name: str(x.name, 60), max: Math.min(1000, Math.max(1, +x.max || 100)) })).filter(x => x.name));
 };
+const parseSet = t => {
+  const out = [];
+  for (const p of String(t || '').split(',')) { const q = p.trim(), m = q.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (m && +m[2] >= +m[1] && +m[2] - +m[1] < 500) for (let i = +m[1]; i <= +m[2]; i++) out.push(String(i)); else if (q) out.push(q); }
+  return [...new Set(out)];
+};
+// Info undian: mode 'all' = satu nomor per sekolah untuk semua cabang; 'competition' = nomor per cabang (cabang aktif dipilih admin)
+async function drawInfo(db, st) {
+  const isAll = st.number_scope === 'all'; let items = [], comp = null;
+  if (isAll) items = await all(db, 'SELECT id,name,draw_no number FROM schools ORDER BY name');
+  else {
+    comp = (await all(db, 'SELECT id,name FROM competitions WHERE id=?', int(st.draw_comp, 0)))[0];
+    if (comp) items = await all(db, 'SELECT s.id,s.name,e.number,e.id entry_id FROM entries e JOIN schools s ON s.id=e.school_id WHERE e.competition_id=? ORDER BY s.name', comp.id);
+  }
+  const nums = (st.wheel_numbers ? parseSet(st.wheel_numbers).map(Number).filter(Number.isFinite) : Array.from({ length: items.length }, (_, i) => i + 1)).sort((a, b) => a - b);
+  const used = new Set(items.filter(i => i.number != null).map(i => i.number));
+  return { open: st.draw_open === '1' && (isAll || !!comp), scope: isAll ? 'all' : 'competition', style: ['wheel', 'slot', 'cards'].includes(st.draw_style) ? st.draw_style : 'wheel',
+    comp_id: comp ? comp.id : 0, comp_name: comp ? comp.name : '', items, available: nums.filter(n => !used.has(n)) };
+}
 const waClean = v => {
   let a = []; try { a = JSON.parse(v); } catch {}
   return JSON.stringify((Array.isArray(a) ? a : []).slice(0, 3).map(w => {
@@ -41,10 +60,12 @@ const planFields = b => [str(b.title, 120) || bad('Nama tahapan wajib diisi.'), 
 const settings = async db => Object.fromEntries((await db.prepare('SELECT key,value FROM settings').all()).results.map(r => [r.key, r.value]));
 const all = async (db, sql, ...a) => (await db.prepare(sql).bind(...a).all()).results;
 async function loadEntries(db, admin) {
-  const es = await all(db, `SELECT e.id,e.school_id,s.name school,e.competition_id,c.name competition,c.type,e.coach,e.phone,e.number,e.rank,e.created_at
-    FROM entries e JOIN schools s ON s.id=e.school_id JOIN competitions c ON c.id=e.competition_id ORDER BY e.id`);
-  const ms = await all(db, 'SELECT entry_id,name FROM members ORDER BY id');
-  return es.map(e => { if (!admin) delete e.phone; return { ...e, members: ms.filter(m => m.entry_id === e.id).map(m => m.name) }; });
+  const isAll = (await settings(db)).number_scope === 'all';
+  const es = await all(db, `SELECT e.id,e.school_id,s.name school,e.competition_id,c.name competition,c.type,e.coach,e.phone,CASE WHEN ? THEN s.draw_no ELSE e.number END number,e.rank,e.created_at
+    FROM entries e JOIN schools s ON s.id=e.school_id JOIN competitions c ON c.id=e.competition_id ORDER BY e.id`, isAll ? 1 : 0);
+  const ms = await all(db, "SELECT id,entry_id,name,nisn,grade,(raport!='') hr,(nisn_ss!='') hn FROM members ORDER BY id");
+  return es.map(e => { if (!admin) delete e.phone; const ml = ms.filter(m => m.entry_id === e.id), r = { ...e, members: ml.map(m => m.name), mgrades: ml.map(m => m.grade) };
+    if (admin) r.mdetail = ml.map(m => ({ id: m.id, name: m.name, nisn: m.nisn, grade: m.grade, hr: !!m.hr, hn: !!m.hn })); return r; });
 }
 const compFields = b => {
   const indiv = b.type !== 'Beregu', mn = indiv ? 1 : int(b.team_min, 2, 1);
@@ -59,7 +80,7 @@ export async function onRequest({ request: req, env, params }) {
 
     if (p === 'config') {
       const st = await settings(db); delete st.cert;
-      return J({ settings: st, schools: await all(db, 'SELECT * FROM schools ORDER BY name'),
+      return J({ settings: st, draw: await drawInfo(db, st), schools: await all(db, 'SELECT * FROM schools ORDER BY name'),
         competitions: await all(db, 'SELECT * FROM competitions WHERE active=1 ORDER BY id'), entries: await loadEntries(db, false),
         plans: await all(db, 'SELECT * FROM plans ORDER BY date,id') });
     }
@@ -72,25 +93,55 @@ export async function onRequest({ request: req, env, params }) {
       const comps = await all(db, 'SELECT * FROM competitions WHERE active=1');
       const taken = new Set((await all(db, 'SELECT competition_id c FROM entries WHERE school_id=?', school.id)).map(r => r.c));
       const used = new Set((await all(db, 'SELECT norm FROM members WHERE school_id=?', school.id)).map(r => r.norm));
-      const rows = [];
+      const rows = [], grades = parseSet(st.grades || '1-6'), usedN = new Set((await all(db, "SELECT nisn FROM members WHERE nisn!=''")).map(r => r.nisn));
       for (const e of b.entries) {
         const c = comps.find(x => x.id === +e.competition_id) || bad('Cabang lomba tidak tersedia.');
         if (taken.has(c.id)) bad(`${c.name}: sudah diisi oleh ${school.name}.`);
         taken.add(c.id);
-        const mem = (e.members || []).map(x => str(x, 80)).filter(Boolean);
+        const mem = (e.members || []).map(x => ({ name: str(x.name, 80), nisn: String(x.nisn || '').replace(/\D/g, ''), grade: str(x.grade, 10), raport: String(x.raport || ''), nss: String(x.nisn_ss || '') })).filter(x => x.name);
         if (mem.length < c.team_min || mem.length > c.team_max) bad(`${c.name}: jumlah peserta harus ${c.team_min === c.team_max ? c.team_min : c.team_min + '–' + c.team_max} orang.`);
-        for (const n of mem) {
-          if (st.allow_overlap !== '1' && used.has(norm(n))) bad(`${n} sudah terdaftar (satu peserta hanya boleh satu cabang).`);
-          used.add(norm(n));
+        const seen = new Set();
+        for (const x of mem) {
+          if (!/^\d{10}$/.test(x.nisn)) bad(`NISN ${x.name} harus 10 digit angka.`);
+          if (!grades.includes(x.grade)) bad(`Kelas ${x.name} belum dipilih.`);
+          for (const [k, req, lbl] of [['raport', st.req_raport, 'Foto rapor'], ['nss', st.req_nisnss, 'Screenshot NISN']]) {
+            if (!x[k]) { if (req === '1') bad(`${lbl} ${x.name} wajib diunggah.`); }
+            else if (!x[k].startsWith('data:image/') || x[k].length > 400000) bad(`${lbl} ${x.name}: harus berupa gambar dan ukurannya tidak terlalu besar.`);
+          }
+          if (seen.has(x.nisn)) bad(`NISN ${x.nisn} ganda pada cabang ${c.name}.`);
+          seen.add(x.nisn);
+          if (st.allow_overlap !== '1') {
+            if (used.has(norm(x.name)) || usedN.has(x.nisn)) bad(`${x.name} sudah terdaftar (satu peserta hanya boleh satu cabang).`);
+            used.add(norm(x.name)); usedN.add(x.nisn);
+          }
         }
         rows.push([c.id, mem]);
       }
       for (const [cid, mem] of rows) {
         let r; try { r = await db.prepare('INSERT INTO entries (school_id,competition_id,coach,phone) VALUES (?,?,?,?)').bind(school.id, cid, coach, str(b.phone, 20)).run(); }
         catch { bad('Cabang tersebut baru saja diisi oleh pihak lain.'); }
-        await db.batch(mem.map(n => db.prepare('INSERT INTO members (entry_id,school_id,name,norm) VALUES (?,?,?,?)').bind(r.meta.last_row_id, school.id, n, norm(n))));
+        await db.batch(mem.map(x => db.prepare('INSERT INTO members (entry_id,school_id,name,norm,nisn,grade,raport,nisn_ss) VALUES (?,?,?,?,?,?,?,?)').bind(r.meta.last_row_id, school.id, x.name, norm(x.name), x.nisn, x.grade, x.raport, x.nss)));
       }
       return J({ ok: true, school_id: school.id });
+    }
+
+    if (p === 'draw' && m === 'POST') {
+      const b = await req.json(), st = await settings(db);
+      if (st.draw_open !== '1') bad('Undian belum dibuka oleh admin.');
+      for (let t = 0; t < 3; t++) {
+        const d = await drawInfo(db, st);
+        if (d.scope === 'competition' && !d.comp_id) bad('Admin belum memilih cabang yang diundi.');
+        const it = d.items.find(x => x.id === +b.school_id) || bad('Sekolah tidak termasuk dalam undian ini.');
+        if (it.number != null) bad('Sekolah ini sudah mendapat nomor undian.');
+        if (!d.available.length) bad('Nomor undian sudah habis. Hubungi admin.');
+        const n = d.available[rnd(d.available.length)];
+        try {
+          const r = d.scope === 'all' ? await db.prepare('UPDATE schools SET draw_no=? WHERE id=? AND draw_no IS NULL').bind(n, it.id).run()
+            : await db.prepare('UPDATE entries SET number=? WHERE id=? AND number IS NULL').bind(n, it.entry_id).run();
+          if (r.meta.changes) return J({ number: n, school: it.name });
+        } catch {}
+      }
+      bad('Terjadi bentrokan undian, silakan coba lagi.');
     }
 
     // ---- Admin ----
@@ -101,13 +152,13 @@ export async function onRequest({ request: req, env, params }) {
       return J({ ok: true }, 200, { 'set-cookie': `adm=${exp}.${await sign(env, exp)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=43200` });
     }
     if (p === 'admin/logout') return J({ ok: true }, 200, { 'set-cookie': 'adm=; Path=/; Max-Age=0' });
-    if (p === 'admin/data') return J({ settings: await settings(db), schools: await all(db, 'SELECT * FROM schools ORDER BY name'),
+    if (p === 'admin/data') return J({ settings: await settings(db), draw: await drawInfo(db, await settings(db)), schools: await all(db, 'SELECT * FROM schools ORDER BY name'),
       competitions: await all(db, 'SELECT * FROM competitions ORDER BY id'), entries: await loadEntries(db, true),
       plans: await all(db, 'SELECT * FROM plans ORDER BY date,id'),
       judges: await all(db, 'SELECT id,competition_id,name,username,finished FROM judges ORDER BY id'), scores: (await all(db, 'SELECT judge_id,entry_id,scores,total FROM scores')).map(r => ({ ...r, scores: JSON.parse(r.scores) })) });
     if (p === 'admin/settings' && m === 'PUT') {
       const b = await req.json(), lim = { cert: 6000, logos: 900000, wa: 1500 }; if ('wa' in b) b.wa = waClean(b.wa);
-      await db.batch(['event_name', 'event_sub', 'event_date', 'event_place', 'contact', 'open', 'allow_overlap', 'number_scope', 'cert', 'logos', 'wa']
+      await db.batch(['event_name', 'event_sub', 'event_date', 'event_place', 'contact', 'open', 'allow_overlap', 'number_scope', 'cert', 'logos', 'wa', 'draw_open', 'draw_comp', 'draw_style', 'wheel_numbers', 'grades', 'req_raport', 'req_nisnss']
         .filter(k => k in b).map(k => db.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)').bind(k, str(b[k], lim[k] || 300))));
       return J({ ok: true });
     }
@@ -136,18 +187,19 @@ export async function onRequest({ request: req, env, params }) {
       if (m === 'DELETE') await db.prepare('DELETE FROM entries WHERE id=?').bind(x[1]).run();
       return J({ ok: true });
     }
-    if ((p === 'admin/draw' || p === 'admin/draw/reset') && m === 'POST') {
-      const b = await req.json(), st = await settings(db), cid = st.number_scope === 'all' ? 0 : int(b.competition_id, 0);
-      if (st.number_scope !== 'all' && !cid) bad('Pilih cabang lomba.');
-      const cond = cid ? 'e.competition_id=' + cid : '1=1';
-      if (p.endsWith('reset')) { await db.prepare(`UPDATE entries SET number=NULL WHERE id IN (SELECT e.id FROM entries e WHERE ${cond})`).run(); return J({ ok: true }); }
-      const pool = await all(db, `SELECT e.id,s.name school,c.name competition FROM entries e JOIN schools s ON s.id=e.school_id JOIN competitions c ON c.id=e.competition_id WHERE e.number IS NULL AND ${cond}`);
-      if (!pool.length) bad('Semua peserta pada cakupan ini sudah mendapat nomor.');
-      const w = pool[rnd(pool.length)];
-      const mx = (await all(db, `SELECT COALESCE(MAX(e.number),0) n FROM entries e WHERE ${cond}`))[0].n + 1;
-      await db.prepare('UPDATE entries SET number=? WHERE id=?').bind(mx, w.id).run();
-      const mem = await all(db, 'SELECT name FROM members WHERE entry_id=?', w.id);
-      return J({ number: mx, school: w.school, competition: w.competition, members: mem.map(r => r.name), pool: pool.map(r => r.school), left: pool.length - 1 });
+    if (p === 'admin/draw/reset' && m === 'POST') {
+      const b = await req.json(), st = await settings(db), sid = int(b.school_id, 0);
+      if (st.number_scope === 'all') { if (sid) await db.prepare('UPDATE schools SET draw_no=NULL WHERE id=?').bind(sid).run(); else await db.prepare('UPDATE schools SET draw_no=NULL').run(); }
+      else {
+        const cid = int(st.draw_comp, 0); if (!cid) bad('Pilih cabang yang sedang diundi.');
+        if (sid) await db.prepare('UPDATE entries SET number=NULL WHERE competition_id=? AND school_id=?').bind(cid, sid).run(); else await db.prepare('UPDATE entries SET number=NULL WHERE competition_id=?').bind(cid).run();
+      }
+      return J({ ok: true });
+    }
+    if ((x = p.match(/^admin\/member\/(\d+)\/(raport|nisn)$/)) && m === 'GET') {
+      const row = (await all(db, `SELECT ${x[2] === 'raport' ? 'raport' : 'nisn_ss'} f FROM members WHERE id=?`, x[1]))[0], mm = String(row ? row.f : '').match(/^data:(image\/[\w+.-]+);base64,(.+)$/);
+      if (!mm) return J({ error: 'Berkas tidak ada.' }, 404);
+      return new Response(Uint8Array.from(atob(mm[2]), c => c.charCodeAt(0)), { headers: { 'content-type': mm[1], 'cache-control': 'private, max-age=600' } });
     }
 
     // ---- Admin: tahapan rencana ----
