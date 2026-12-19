@@ -49,6 +49,14 @@
 <div class="card scroll"><table><thead><tr><th>Juri</th><th>Username</th><th>Cabang</th><th>Dinilai</th><th>Status</th><th></th></tr></thead><tbody id="jrows"></tbody></table></div>
 <div class="card"><h2>Rekap nilai</h2><select id="jr" style="max-width:340px"></select><div class="scroll"><table id="jres"></table></div></div></section>
 
+<section id="t-plan" class="hide">
+<form id="pf2" class="card"><h2 id="pft">Tambah tahapan / rencana</h2><input type="hidden" id="pid">
+<div class="g2"><div><label for="pt">Nama tahapan</label><input id="pt" required maxlength="120" placeholder="Musyawarah Progres PENTAS"></div>
+<div><label for="pd">Tanggal &amp; jam (WIB)</label><input id="pd" type="datetime-local" required></div></div>
+<label for="pn">Keterangan (opsional)</label><input id="pn" maxlength="300">
+<p id="pm" class="err"></p><div class="row"><button>Simpan tahapan</button><button type="button" id="px" class="ghost hide">Batal ubah</button></div></form>
+<div class="card scroll"><table><thead><tr><th>Tahapan</th><th>Waktu</th><th>Hitung mundur</th><th></th></tr></thead><tbody id="prows"></tbody></table></div></section>
+
 <section id="t-cert" class="hide"><div class="card"><h2>Piagam penghargaan</h2>
 <div class="row"><select id="kc" style="max-width:340px"></select><button id="kp">Cetak piagam cabang ini</button><button id="kpa" class="ghost">Cetak semua</button></div>
 <p id="kstat" class="mut"></p><div class="row"><label class="row">Juara <input id="rj" type="number" min="0" max="10" value="3" style="width:5rem"></label><label class="row">Harapan <input id="rh" type="number" min="0" max="10" value="0" style="width:5rem"></label><button id="rauto" class="ghost">Tetapkan peringkat otomatis dari nilai</button></div>
@@ -64,12 +72,15 @@
 <div><label for="s8">Penomoran undian</label><select id="s8"><option value="competition">Per cabang lomba</option><option value="all">Satu urutan untuk semua cabang</option></select></div></div>
 <label class="row"><input id="s6" type="checkbox" style="width:auto"> Pendaftaran dibuka</label>
 <label for="lg">Logo (tampil di beranda dan piagam; boleh beberapa)</label><input id="lg" type="file" accept="image/*" multiple><div class="row" id="lgp" style="margin:.5rem 0"></div>
+<h3 class="serif" style="margin:1.2rem 0 .2rem">Tombol WhatsApp panitia</h3>
+<label for="wc">Jumlah tombol WA yang ditampilkan di beranda</label><select id="wc" style="max-width:160px"><option>0</option><option>1</option><option>2</option><option>3</option></select>
+<div id="wbox"></div><p></p>
 <button id="ss">Simpan pengaturan</button> <span id="sm" class="ok"></span></section>
 </div></main>
 <script src="common.js"></script>
 <script>
 let D = {}, LOGOS = [];
-const TABS = [['reg', 'Pendaftar'], ['comp', 'Cabang lomba'], ['sch', 'Sekolah'], ['draw', 'Undian nomor'], ['jury', 'Juri & nilai'], ['cert', 'Piagam'], ['set', 'Pengaturan']];
+const TABS = [['reg', 'Pendaftar'], ['comp', 'Cabang lomba'], ['sch', 'Sekolah'], ['draw', 'Undian nomor'], ['jury', 'Juri & nilai'], ['plan', 'Rencana'], ['cert', 'Piagam'], ['set', 'Pengaturan']];
 const RANKS = ['', 'JUARA 1', 'JUARA 2', 'JUARA 3', 'HARAPAN 1', 'HARAPAN 2', 'HARAPAN 3', 'PESERTA'];
 const CD = { fmt: '{n}/KKG-PAI SD/Kec.Ngr/VI/2026', start: 1, org: 'Kelompok Kerja Guru Pendidikan Agama Islam Sekolah Dasar (KKG PAI SD) Kecamatan Nagreg memberikan penghargaan kepada:',
   ev: 'Pada Pekan Keterampilan dan Seni Pendidikan Agama Islam (Pentas PAI)\njenjang Sekolah Dasar Tingkat Kecamatan Nagreg tahun 2026\nyang dilaksanakan pada tanggal 18 Mei 2026 di Kecamatan Nagreg.', date: 'Bandung, 22 Juni 2026',
@@ -102,7 +113,7 @@ async function load() {
   compOpts('#kc'); if (keep.k) $('#kc').value = keep.k; drawRank();
   const ct = cert(); CF.forEach(([k]) => $('#k_' + k).value = ct[k]);
   $('#s1').value = S.event_name; $('#s2').value = S.event_sub; $('#s3').value = S.event_date; $('#s4').value = S.event_place; $('#s5').value = S.contact;
-  $('#s6').checked = S.open === '1'; $('#s7').value = S.allow_overlap; $('#s8').value = S.number_scope; LOGOS = JSON.parse(S.logos || '[]'); drawLogos(); drawJury();
+  $('#s6').checked = S.open === '1'; $('#s7').value = S.allow_overlap; $('#s8').value = S.number_scope; LOGOS = JSON.parse(S.logos || '[]'); drawLogos(); drawJury(); drawPlans(); loadWa();
 }
 function drawRank() {
   const id = +$('#kc').value;
@@ -135,6 +146,9 @@ document.addEventListener('click', async e => {
     if (t.ds && confirm('Hapus sekolah ini beserta seluruh pesertanya?')) { await api('admin/schools/' + t.ds, 'DELETE'); load(); }
     if (t.rs) { const s = D.schools.find(x => x.id == t.rs), n = prompt('Nama sekolah:', s.name); if (n) { await api('admin/schools/' + s.id, 'PUT', { name: n }); load(); } }
     if (t.dl) { LOGOS.splice(+t.dl, 1); drawLogos(); }
+    if (t.dp && confirm('Hapus tahapan ini?')) { await api('admin/plans/' + t.dp, 'DELETE'); load(); }
+    if (t.ep) { const p = D.plans.find(x => x.id == t.ep); $('#pid').value = p.id; $('#pt').value = p.title; $('#pd').value = p.date; $('#pn').value = p.note;
+      $('#pft').textContent = 'Ubah tahapan'; $('#px').classList.remove('hide'); scrollTo({ top: 0, behavior: 'smooth' }); }
     if (t.dj && confirm('Hapus juri ini beserta nilainya?')) { await api('admin/judges/' + t.dj, 'DELETE'); load(); }
     if (t.ro && confirm('Buka kunci agar juri dapat mengubah nilai lagi?')) { await api('admin/judges/' + t.ro + '/reopen', 'POST'); load(); }
     if (t.ej) { const j = D.judges.find(x => x.id == t.ej); $('#jid').value = j.id; $('#jc').value = j.competition_id; $('#jn').value = j.name; $('#ju').value = j.username; $('#jp').value = '';
@@ -147,7 +161,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => { if (e.target.dataset.rk) { await api('admin/entries/' + e.target.dataset.rk, 'PUT', { rank: e.target.value }); const en = D.entries.find(x => x.id == e.target.dataset.rk); en.rank = e.target.value; } });
 $('#ss').onclick = async () => {
   await api('admin/settings', 'PUT', { event_name: $('#s1').value, event_sub: $('#s2').value, event_date: $('#s3').value, event_place: $('#s4').value, contact: $('#s5').value,
-    open: $('#s6').checked ? '1' : '0', allow_overlap: $('#s7').value, number_scope: $('#s8').value, logos: JSON.stringify(LOGOS) });
+    open: $('#s6').checked ? '1' : '0', allow_overlap: $('#s7').value, number_scope: $('#s8').value, logos: JSON.stringify(LOGOS), wa: waCollect() });
   $('#sm').textContent = 'Tersimpan.'; load();
 };
 $('#kf').onsubmit = async e => { e.preventDefault(); const o = {}; CF.forEach(([k]) => o[k] = $('#k_' + k).value);
@@ -237,6 +251,26 @@ $('#rauto').onclick = async () => {
   for (const r of results(cid).rows) { let k = ''; if (r.pos) { if (r.pos <= nj) k = 'JUARA ' + r.pos; else if (r.pos <= nj + nh) k = 'HARAPAN ' + (r.pos - nj); } await api('admin/entries/' + r.e.id, 'PUT', { rank: k }); }
   load();
 };
+// ---- Tahapan rencana ----
+function drawPlans() {
+  $('#prows').innerHTML = D.plans.map(p => `<tr><td><b>${esc(p.title)}</b><div class="mut">${esc(p.note)}</div></td><td>${fmtDate(p.date)}</td><td>${ts(p.date) > Date.now() ? cdText(ts(p.date)) : 'Selesai'}</td>
+    <td class="row"><button class="sm ghost" data-ep="${p.id}">Ubah</button><button class="sm bad" data-dp="${p.id}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="4" class="mut">Belum ada tahapan.</td></tr>';
+}
+const resetP = () => { $('#pf2').reset(); $('#pid').value = ''; $('#pft').textContent = 'Tambah tahapan / rencana'; $('#px').classList.add('hide'); $('#pm').textContent = ''; };
+$('#px').onclick = resetP;
+$('#pf2').onsubmit = async e => { e.preventDefault(); const id = $('#pid').value, b = { title: $('#pt').value, date: $('#pd').value, note: $('#pn').value };
+  try { await api(id ? 'admin/plans/' + id : 'admin/plans', id ? 'PUT' : 'POST', b); resetP(); load(); } catch (x) { $('#pm').textContent = x.message; } };
+
+// ---- Tombol WhatsApp ----
+$('#wbox').innerHTML = [0, 1, 2].map(i => `<div class="card wg" style="background:var(--gl)"><div class="g2"><div><label for="wl${i}">Label tombol ${i + 1} (mis. Panitia Pendaftaran)</label><input id="wl${i}" maxlength="30"></div>
+  <div><label for="wp${i}">Nomor WhatsApp (mis. 0812xxxxxxxx)</label><input id="wp${i}" inputmode="tel" maxlength="20"></div></div><label for="wm${i}">Pesan awal (opsional)</label><input id="wm${i}" maxlength="200"></div>`).join('');
+function waShow() { document.querySelectorAll('.wg').forEach((g, i) => g.classList.toggle('hide', i >= +$('#wc').value)); }
+function loadWa() {
+  let a = []; try { a = JSON.parse(D.settings.wa || '[]'); } catch {}
+  $('#wc').value = a.length; [0, 1, 2].forEach(i => { const w = a[i] || {}; $('#wl' + i).value = w.label || ''; $('#wp' + i).value = w.phone || ''; $('#wm' + i).value = w.msg || ''; }); waShow();
+}
+$('#wc').onchange = waShow;
+function waCollect() { return JSON.stringify([0, 1, 2].slice(0, +$('#wc').value).map(i => ({ label: $('#wl' + i).value, phone: $('#wp' + i).value, msg: $('#wm' + i).value })).filter(w => w.phone.trim())); }
 load();
 </script>
 </body></html>

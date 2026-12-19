@@ -6,6 +6,7 @@ Cloudflare Pages + Functions + D1. Tanpa build step.
 - Admin (`/admin.html`): atur acara, tambah sekolah, tambah cabang lomba (Individu/Beregu, jumlah anggota, jadwal), undian nomor peserta, isi peringkat, cetak piagam, ekspor CSV.
 - Pembimbing (`/`): pilih sekolah (dari daftar admin), isi nama pembimbing, pilih cabang dari dropdown, isi nama peserta. Satu sekolah hanya bisa mengisi satu entri per cabang; peserta tidak boleh merangkap (bisa diubah admin di Pengaturan).
 - Juri (`/judge.html`): akun juri per cabang dibuat admin (tab Juri & nilai). Kriteria nilai diatur admin di form cabang. Juri baru bisa menilai mulai Hari H cabang tersebut (tanggal jadwal cabang, atau tanggal acara jika jadwal kosong), memasukkan nilai manual atau mengunggah template Excel/CSV, lalu menekan Selesai untuk mengunci. Piagam baru bisa dicetak admin setelah semua juri cabang itu selesai; peringkat dapat ditetapkan otomatis dari rata-rata nilai.
+- Tahapan rencana (tab Rencana) tampil di beranda sebagai linimasa dengan hitung mundur kecil. Tombol WhatsApp 0–3 buah diatur di Pengaturan.
 - Beranda: hitung mundur acara dan tiap cabang, statistik, daftar peserta, rekap nomor peserta, unduh bukti PDF per sekolah.
 
 ## Deploy via GitHub

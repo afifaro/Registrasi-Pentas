@@ -9,11 +9,12 @@
 <header class="hero"><div class="wrap">
   <div class="logos" id="logos"></div>
   <p id="sub"></p><h1 id="ev">Memuat…</h1><p id="meta"></p>
-  <div class="cd" id="hcd"></div><p id="hcdn" class="mut" style="color:#d4eadd"></p>
+  <div class="cd" id="hcd"></div><p id="hcdn" class="mut" style="color:#d4eadd"></p><p id="nextp" class="nextp"></p>
 </div></header>
-<nav><div class="wrap"><a href="#cabang">Cabang lomba</a><a href="#daftar">Daftar</a><a href="#peserta">Peserta</a><a href="#nomor">Nomor peserta</a></div></nav>
+<nav><div class="wrap"><a href="#cabang">Cabang lomba</a><a href="#rencana">Rencana</a><a href="#daftar">Daftar</a><a href="#peserta">Peserta</a><a href="#nomor">Nomor peserta</a></div></nav>
 <main class="wrap">
   <div class="stats" id="stats"></div>
+  <section id="rencana"><h2>Tahapan &amp; rencana kegiatan</h2><div class="tl" id="tl"></div></section>
   <section id="cabang"><h2>Cabang lomba</h2><div class="grid" id="cgrid"></div></section>
 
   <section id="daftar"><h2>Pendaftaran peserta</h2>
@@ -39,6 +40,7 @@
 
   <section id="nomor"><h2>Rekap nomor peserta</h2><div id="nrec"></div></section>
 </main>
+<div class="wa" id="wa"></div>
 <footer id="ft"></footer>
 <script src="common.js"></script>
 <script>
@@ -63,7 +65,7 @@ async function init() {
   $('#school').innerHTML = '<option value="">— pilih sekolah —</option>' + D.schools.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
   drawCsel();
   $('#pf').innerHTML = '<option value="">Semua cabang</option>' + D.competitions.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
-  drawPeserta(); drawSchools(); drawNomor();
+  drawPeserta(); drawSchools(); drawNomor(); drawPlans(); drawWa();
   nextT = ts(S.event_date); tick();
 }
 function tick() {
@@ -71,8 +73,9 @@ function tick() {
   $('#hcd').innerHTML = nextT ? [[Math.floor(s / 86400), 'hari'], [Math.floor(s % 86400 / 3600), 'jam'], [Math.floor(s % 3600 / 60), 'menit'], [s % 60, 'detik']].map(([n, l]) => `<div><b>${n}</b><span>${l}</span></div>`).join('') : '';
   $('#hcdn').textContent = nextT ? (d ? 'menuju hari pelaksanaan' : 'Acara telah dimulai') : '';
   document.querySelectorAll('[data-t]').forEach(e => e.textContent = cdText(+e.dataset.t));
+  document.querySelectorAll('[data-s]').forEach(e => e.textContent = cdShort(+e.dataset.s));
 }
-setInterval(() => nextT && tick(), 1000);
+setInterval(tick, 1000);
 
 function freeComps() {
   const sid = +$('#school').value, taken = new Set(D.entries.filter(e => e.school_id === sid).map(e => e.competition_id));
@@ -128,6 +131,23 @@ function drawNomor() {
     return l.length ? `<div class="card"><h3 class="serif" style="margin-top:0">${esc(c.name)}</h3><table><tbody>${l.map(e => `<tr><td style="width:3.5rem"><b class="serif" style="font-size:1.3rem;color:var(--g)">${e.number}</b></td><td>${esc(e.school)}</td><td>${e.members.map(esc).join(', ')}</td></tr>`).join('')}</tbody></table></div>` : '';
   }).join('');
   $('#nrec').innerHTML = out || '<p class="mut">Nomor peserta akan tampil di sini setelah undian dilakukan panitia.</p>';
+}
+function cdShort(t) {
+  const d = t - Date.now(); if (d <= 0) return 'Selesai';
+  const s = Math.floor(d / 1000), dd = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return dd ? `${dd} hari ${h} jam lagi` : `${h}j ${m}m ${s % 60}d lagi`;
+}
+function drawPlans() {
+  const now = Date.now(), P = D.plans.map(p => ({ ...p, t: ts(p.date) })).sort((a, b) => a.t - b.t), nx = P.find(p => p.t > now);
+  $('#rencana').classList.toggle('hide', !P.length);
+  $('#tl').innerHTML = P.map(p => `<div class="tli ${p.t <= now ? 'past' : p === nx ? 'next' : ''}"><div class="dot"></div><div class="tb"><div class="row sp"><strong>${esc(p.title)}</strong><span class="pill" data-s="${p.t}"></span></div>
+    <div class="mut">${fmtDate(p.date)}</div>${p.note ? `<div class="mut">${esc(p.note)}</div>` : ''}</div></div>`).join('');
+  $('#nextp').innerHTML = nx ? `Tahap berikutnya: <b>${esc(nx.title)}</b> · <span data-s="${nx.t}"></span>` : '';
+}
+function drawWa() {
+  let a = []; try { a = JSON.parse(D.settings.wa || '[]'); } catch {}
+  $('#wa').innerHTML = a.map(w => `<a href="https://wa.me/${w.phone}?text=${encodeURIComponent(w.msg || 'Assalamualaikum, saya ingin bertanya tentang ' + D.settings.event_name)}" target="_blank" rel="noopener" aria-label="WhatsApp: ${esc(w.label)}"><span>${esc(w.label)}</span>
+    <svg viewBox="0 0 24 24" width="28" height="28" fill="#fff" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg></a>`).join('');
 }
 init().catch(e => $('#ev').textContent = e.message);
 </script>

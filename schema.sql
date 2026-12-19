@@ -38,3 +38,11 @@ CREATE TABLE IF NOT EXISTS scores (
   judge_id INTEGER NOT NULL REFERENCES judges(id) ON DELETE CASCADE,
   entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
   scores TEXT NOT NULL, total REAL NOT NULL, PRIMARY KEY (judge_id, entry_id));
+
+CREATE TABLE IF NOT EXISTS plans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, date TEXT NOT NULL, note TEXT DEFAULT '');
+INSERT OR IGNORE INTO settings VALUES ('wa','[]');
+INSERT INTO plans (title,date,note) VALUES
+ ('Musyawarah Progres PENTAS','2027-01-10T09:00','Evaluasi persiapan panitia dan sekolah.'),
+ ('Musyawarah Sosialisasi PENTAS','2027-02-07T09:00','Sosialisasi juknis dan jadwal lomba.'),
+ ('Technical Meeting','2027-03-06T09:00','Pengundian dan pembagian teknis lomba.');

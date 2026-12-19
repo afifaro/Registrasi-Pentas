@@ -30,6 +30,14 @@ const crit = b => {
   let a = []; try { a = typeof b.criteria === 'string' ? JSON.parse(b.criteria || '[]') : b.criteria; } catch {}
   return JSON.stringify((Array.isArray(a) ? a : []).slice(0, 20).map(x => ({ name: str(x.name, 60), max: Math.min(1000, Math.max(1, +x.max || 100)) })).filter(x => x.name));
 };
+const waClean = v => {
+  let a = []; try { a = JSON.parse(v); } catch {}
+  return JSON.stringify((Array.isArray(a) ? a : []).slice(0, 3).map(w => {
+    let p = String(w.phone || '').replace(/\D/g, ''); if (p.startsWith('0')) p = '62' + p.slice(1); else if (p.startsWith('8')) p = '62' + p;
+    return { label: str(w.label, 30) || 'Hubungi panitia', phone: p.slice(0, 16), msg: str(w.msg, 200) };
+  }).filter(w => w.phone.length >= 9));
+};
+const planFields = b => [str(b.title, 120) || bad('Nama tahapan wajib diisi.'), str(b.date, 20) || bad('Tanggal wajib diisi.'), str(b.note, 300)];
 const settings = async db => Object.fromEntries((await db.prepare('SELECT key,value FROM settings').all()).results.map(r => [r.key, r.value]));
 const all = async (db, sql, ...a) => (await db.prepare(sql).bind(...a).all()).results;
 async function loadEntries(db, admin) {
@@ -52,7 +60,8 @@ export async function onRequest({ request: req, env, params }) {
     if (p === 'config') {
       const st = await settings(db); delete st.cert;
       return J({ settings: st, schools: await all(db, 'SELECT * FROM schools ORDER BY name'),
-        competitions: await all(db, 'SELECT * FROM competitions WHERE active=1 ORDER BY id'), entries: await loadEntries(db, false) });
+        competitions: await all(db, 'SELECT * FROM competitions WHERE active=1 ORDER BY id'), entries: await loadEntries(db, false),
+        plans: await all(db, 'SELECT * FROM plans ORDER BY date,id') });
     }
     if (p === 'register' && m === 'POST') {
       const b = await req.json(), st = await settings(db);
@@ -94,10 +103,11 @@ export async function onRequest({ request: req, env, params }) {
     if (p === 'admin/logout') return J({ ok: true }, 200, { 'set-cookie': 'adm=; Path=/; Max-Age=0' });
     if (p === 'admin/data') return J({ settings: await settings(db), schools: await all(db, 'SELECT * FROM schools ORDER BY name'),
       competitions: await all(db, 'SELECT * FROM competitions ORDER BY id'), entries: await loadEntries(db, true),
+      plans: await all(db, 'SELECT * FROM plans ORDER BY date,id'),
       judges: await all(db, 'SELECT id,competition_id,name,username,finished FROM judges ORDER BY id'), scores: (await all(db, 'SELECT judge_id,entry_id,scores,total FROM scores')).map(r => ({ ...r, scores: JSON.parse(r.scores) })) });
     if (p === 'admin/settings' && m === 'PUT') {
-      const b = await req.json(), lim = { cert: 6000, logos: 900000 };
-      await db.batch(['event_name', 'event_sub', 'event_date', 'event_place', 'contact', 'open', 'allow_overlap', 'number_scope', 'cert', 'logos']
+      const b = await req.json(), lim = { cert: 6000, logos: 900000, wa: 1500 }; if ('wa' in b) b.wa = waClean(b.wa);
+      await db.batch(['event_name', 'event_sub', 'event_date', 'event_place', 'contact', 'open', 'allow_overlap', 'number_scope', 'cert', 'logos', 'wa']
         .filter(k => k in b).map(k => db.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)').bind(k, str(b[k], lim[k] || 300))));
       return J({ ok: true });
     }
@@ -138,6 +148,14 @@ export async function onRequest({ request: req, env, params }) {
       await db.prepare('UPDATE entries SET number=? WHERE id=?').bind(mx, w.id).run();
       const mem = await all(db, 'SELECT name FROM members WHERE entry_id=?', w.id);
       return J({ number: mx, school: w.school, competition: w.competition, members: mem.map(r => r.name), pool: pool.map(r => r.school), left: pool.length - 1 });
+    }
+
+    // ---- Admin: tahapan rencana ----
+    if (p === 'admin/plans' && m === 'POST') { await db.prepare('INSERT INTO plans (title,date,note) VALUES (?,?,?)').bind(...planFields(await req.json())).run(); return J({ ok: true }); }
+    if ((x = p.match(/^admin\/plans\/(\d+)$/))) {
+      if (m === 'PUT') await db.prepare('UPDATE plans SET title=?,date=?,note=? WHERE id=?').bind(...planFields(await req.json()), x[1]).run();
+      if (m === 'DELETE') await db.prepare('DELETE FROM plans WHERE id=?').bind(x[1]).run();
+      return J({ ok: true });
     }
 
     // ---- Admin: juri ----
