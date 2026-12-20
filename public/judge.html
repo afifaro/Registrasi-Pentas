@@ -33,14 +33,14 @@ const say = (t, ok) => { $('#msg').className = ok ? 'ok' : 'err'; $('#msg').text
 async function load() {
   try { J = await api('judge/data'); } catch { return show(false); }
   show(true); CR = J.competition.criteria; const lock = !J.started || J.judge.finished;
-  $('#ev').textContent = J.event; $('#cn').textContent = J.competition.name; $('#ct').textContent = J.competition.type; $('#jn').textContent = 'Juri: ' + J.judge.name;
-  $('#hint').textContent = CR.length ? 'Isi nilai tiap kriteria (0 sampai nilai maksimum). Nilai bisa diketik manual atau diunggah dari template Excel/CSV, lalu periksa dan klik Simpan.' : 'Kriteria penilaian cabang ini belum diatur oleh admin.';
+  $('#ev').textContent = J.event; $('#cn').textContent = J.competition.name; $('#ct').textContent = J.competition.type + (J.competition.stages === 2 ? (J.competition.stage === 2 ? ' · Babak Final' : ' · Babak Penyisihan') : ''); $('#jn').textContent = 'Juri: ' + J.judge.name;
+  $('#hint').textContent = CR.length ? 'Isi nilai tiap kriteria sesuai batas minimum–maksimum yang tertera pada judul kolom. Nilai bisa diketik manual atau diunggah dari template Excel/CSV, lalu periksa dan klik Simpan.' : 'Kriteria penilaian cabang ini belum diatur oleh admin.';
   const b = $('#banner'); b.classList.toggle('hide', !lock);
   b.innerHTML = J.judge.finished ? '<b class="ok">Penilaian Anda sudah diselesaikan dan dikunci.</b> Hubungi admin bila perlu mengubah nilai.'
     : `<b class="err">Penilaian belum dibuka.</b> Form nilai aktif mulai ${fmtDate(J.start_at + 'T00:00')}. <span class="ok" id="bcd"></span>`;
-  $('#th').innerHTML = `<tr><th>No.</th><th>Sekolah</th><th>Peserta</th>${CR.map(k => `<th>${esc(k.name)}<div class="mut">maks ${k.max}</div></th>`).join('')}<th>Total</th></tr>`;
+  $('#th').innerHTML = `<tr><th>No.</th><th>Sekolah</th><th>Peserta</th>${CR.map(k => `<th>${esc(k.name)}<div class="mut">${k.min || 0}–${k.max}</div></th>`).join('')}<th>Total</th></tr>`;
   $('#tb').innerHTML = J.entries.map(e => `<tr data-e="${e.id}"><td>${e.number ?? ''}</td><td>${esc(e.school)}</td><td>${e.members.map(esc).join('<br>')}</td>
-    ${CR.map((k, i) => `<td><input class="sc" type="number" min="0" max="${k.max}" step="0.01" data-k="${i}" value="${e.scores ? e.scores[i] : ''}" ${lock ? 'disabled' : ''} aria-label="${esc(k.name)} ${esc(e.school)}"></td>`).join('')}<td class="tot"></td></tr>`).join('')
+    ${CR.map((k, i) => `<td><input class="sc" type="number" min="${k.min || 0}" max="${k.max}" step="0.01" data-k="${i}" value="${e.scores ? e.scores[i] : ''}" ${lock ? 'disabled' : ''} aria-label="${esc(k.name)} ${esc(e.school)}"></td>`).join('')}<td class="tot"></td></tr>`).join('')
     || `<tr><td colspan="${4 + CR.length}" class="mut">Belum ada peserta pada cabang ini.</td></tr>`;
   document.querySelectorAll('#tb tr[data-e]').forEach(tot);
   ['#save', '#fin', '#tools'].forEach(s => $(s).classList.toggle('hide', lock && s !== '#tools' || (s === '#tools' && lock)));

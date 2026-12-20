@@ -28,7 +28,7 @@ async function judgeId(req, env) {
 const startAt = (st, c) => { const d = (c.schedule || st.event_date || '').slice(0, 10); return d ? new Date(d + 'T00:00:00+07:00').getTime() : 0; };
 const crit = b => {
   let a = []; try { a = typeof b.criteria === 'string' ? JSON.parse(b.criteria || '[]') : b.criteria; } catch {}
-  return JSON.stringify((Array.isArray(a) ? a : []).slice(0, 20).map(x => ({ name: str(x.name, 60), max: Math.min(1000, Math.max(1, +x.max || 100)) })).filter(x => x.name));
+  return JSON.stringify((Array.isArray(a) ? a : []).slice(0, 20).map(x => { const max = Math.min(1000, Math.max(1, +x.max || 100)); return { name: str(x.name, 60), max, min: Math.min(max, Math.max(0, +x.min || 0)) }; }).filter(x => x.name));
 };
 const parseSet = t => {
   const out = [];
@@ -49,6 +49,10 @@ async function drawInfo(db, st) {
   return { open: st.draw_open === '1' && (isAll || !!comp), scope: isAll ? 'all' : 'competition', style: ['wheel', 'slot', 'cards'].includes(st.draw_style) ? st.draw_style : 'wheel',
     comp_id: comp ? comp.id : 0, comp_name: comp ? comp.name : '', items, available: nums.filter(n => !used.has(n)) };
 }
+const WA_RE = /^https:\/\/(chat\.whatsapp\.com|whatsapp\.com\/channel|wa\.me)\//, DRIVE_RE = /^https:\/\/(drive|docs)\.google\.com\//;
+const linkOk = (v, re, label) => { v = str(v, 300); if (v && !re.test(v)) bad(label + ' tidak valid.'); return v; };
+const ts7 = t => t ? new Date(t + ':00+07:00').getTime() : 0;
+const regStatus = st => { const n = Date.now(), a = ts7(st.reg_start), z = ts7(st.reg_end); if (st.open !== '1') return 'closed'; if (a && n < a) return 'soon'; if (z && n > z) return 'ended'; return 'open'; };
 const waClean = v => {
   let a = []; try { a = JSON.parse(v); } catch {}
   return JSON.stringify((Array.isArray(a) ? a : []).slice(0, 3).map(w => {
@@ -61,16 +65,16 @@ const settings = async db => Object.fromEntries((await db.prepare('SELECT key,va
 const all = async (db, sql, ...a) => (await db.prepare(sql).bind(...a).all()).results;
 async function loadEntries(db, admin) {
   const isAll = (await settings(db)).number_scope === 'all';
-  const es = await all(db, `SELECT e.id,e.school_id,s.name school,e.competition_id,c.name competition,c.type,e.coach,e.phone,CASE WHEN ? THEN s.draw_no ELSE e.number END number,e.rank,e.created_at
+  const es = await all(db, `SELECT e.id,e.school_id,s.name school,e.competition_id,c.name competition,c.type,e.coach,e.phone,CASE WHEN ? THEN s.draw_no ELSE e.number END number,e.rank,e.finalist,e.created_at
     FROM entries e JOIN schools s ON s.id=e.school_id JOIN competitions c ON c.id=e.competition_id ORDER BY e.id`, isAll ? 1 : 0);
-  const ms = await all(db, "SELECT id,entry_id,name,nisn,grade,(raport!='') hr,(nisn_ss!='') hn FROM members ORDER BY id");
+  const ms = await all(db, "SELECT id,entry_id,name,nisn,grade,CASE WHEN raport LIKE 'http%' THEN raport ELSE '' END rl,CASE WHEN nisn_ss LIKE 'http%' THEN nisn_ss ELSE '' END nl,(raport LIKE 'data:%') hr,(nisn_ss LIKE 'data:%') hn FROM members ORDER BY id");
   return es.map(e => { if (!admin) delete e.phone; const ml = ms.filter(m => m.entry_id === e.id), r = { ...e, members: ml.map(m => m.name), mgrades: ml.map(m => m.grade) };
-    if (admin) r.mdetail = ml.map(m => ({ id: m.id, name: m.name, nisn: m.nisn, grade: m.grade, hr: !!m.hr, hn: !!m.hn })); return r; });
+    if (admin) r.mdetail = ml.map(m => ({ id: m.id, name: m.name, nisn: m.nisn, grade: m.grade, hr: !!m.hr, hn: !!m.hn, rl: m.rl, nl: m.nl })); return r; });
 }
 const compFields = b => {
   const indiv = b.type !== 'Beregu', mn = indiv ? 1 : int(b.team_min, 2, 1);
   return [str(b.name, 120) || bad('Nama cabang wajib diisi.'), indiv ? 'Individu' : 'Beregu', str(b.description, 300), mn,
-    indiv ? 1 : Math.max(mn, int(b.team_max, mn, 1)), str(b.schedule, 20), b.active ? 1 : 0, crit(b)];
+    indiv ? 1 : Math.max(mn, int(b.team_max, mn, 1)), str(b.schedule, 20), b.active ? 1 : 0, crit(b), b.stages == 2 ? 2 : 1, int(b.finalists, 0), linkOk(b.wa_group, WA_RE, 'Link grup WhatsApp cabang')];
 };
 
 export async function onRequest({ request: req, env, params }) {
@@ -80,13 +84,13 @@ export async function onRequest({ request: req, env, params }) {
 
     if (p === 'config') {
       const st = await settings(db); delete st.cert;
-      return J({ settings: st, draw: await drawInfo(db, st), schools: await all(db, 'SELECT * FROM schools ORDER BY name'),
+      return J({ settings: st, reg: { status: regStatus(st), start: st.reg_start || '', end: st.reg_end || '' }, draw: await drawInfo(db, st), schools: await all(db, 'SELECT * FROM schools ORDER BY name'),
         competitions: await all(db, 'SELECT * FROM competitions WHERE active=1 ORDER BY id'), entries: await loadEntries(db, false),
         plans: await all(db, 'SELECT * FROM plans ORDER BY date,id') });
     }
     if (p === 'register' && m === 'POST') {
       const b = await req.json(), st = await settings(db);
-      if (st.open !== '1') bad('Pendaftaran sedang ditutup.');
+      const rs = regStatus(st); if (rs !== 'open') bad(rs === 'soon' ? 'Pendaftaran belum dibuka.' : 'Pendaftaran sedang ditutup.');
       const school = (await all(db, 'SELECT * FROM schools WHERE id=?', +b.school_id))[0] || bad('Pilih sekolah terlebih dahulu.');
       const coach = str(b.coach, 80); if (!coach) bad('Nama pembimbing wajib diisi.');
       if (!Array.isArray(b.entries) || !b.entries.length) bad('Pilih minimal satu cabang lomba.');
@@ -98,15 +102,15 @@ export async function onRequest({ request: req, env, params }) {
         const c = comps.find(x => x.id === +e.competition_id) || bad('Cabang lomba tidak tersedia.');
         if (taken.has(c.id)) bad(`${c.name}: sudah diisi oleh ${school.name}.`);
         taken.add(c.id);
-        const mem = (e.members || []).map(x => ({ name: str(x.name, 80), nisn: String(x.nisn || '').replace(/\D/g, ''), grade: str(x.grade, 10), raport: String(x.raport || ''), nss: String(x.nisn_ss || '') })).filter(x => x.name);
+        const mem = (e.members || []).map(x => ({ name: str(x.name, 80), nisn: String(x.nisn || '').replace(/\D/g, ''), grade: str(x.grade, 10), raport: str(x.raport, 300), nss: str(x.nisn_ss, 300) })).filter(x => x.name);
         if (mem.length < c.team_min || mem.length > c.team_max) bad(`${c.name}: jumlah peserta harus ${c.team_min === c.team_max ? c.team_min : c.team_min + '–' + c.team_max} orang.`);
         const seen = new Set();
         for (const x of mem) {
           if (!/^\d{10}$/.test(x.nisn)) bad(`NISN ${x.name} harus 10 digit angka.`);
           if (!grades.includes(x.grade)) bad(`Kelas ${x.name} belum dipilih.`);
-          for (const [k, req, lbl] of [['raport', st.req_raport, 'Foto rapor'], ['nss', st.req_nisnss, 'Screenshot NISN']]) {
-            if (!x[k]) { if (req === '1') bad(`${lbl} ${x.name} wajib diunggah.`); }
-            else if (!x[k].startsWith('data:image/') || x[k].length > 400000) bad(`${lbl} ${x.name}: harus berupa gambar dan ukurannya tidak terlalu besar.`);
+          for (const [k, req, lbl] of [['raport', st.req_raport, 'Link PDF rapor'], ['nss', st.req_nisnss, 'Link PDF screenshot NISN']]) {
+            if (!x[k]) { if (req === '1') bad(`${lbl} ${x.name} wajib diisi.`); }
+            else if (!DRIVE_RE.test(x[k])) bad(`${lbl} ${x.name} harus berupa link Google Drive (https://drive.google.com/…).`);
           }
           if (seen.has(x.nisn)) bad(`NISN ${x.nisn} ganda pada cabang ${c.name}.`);
           seen.add(x.nisn);
@@ -144,6 +148,14 @@ export async function onRequest({ request: req, env, params }) {
       bad('Terjadi bentrokan undian, silakan coba lagi.');
     }
 
+    const mj = p.match(/^juknis\/(\d+)$/);
+    if (mj && m === 'GET') {
+      const c = (await all(db, 'SELECT juknis FROM competitions WHERE id=? AND active=1', mj[1]))[0];
+      if (!c || !c.juknis) return J({ error: 'Juknis belum tersedia.' }, 404);
+      const parts = await all(db, 'SELECT data FROM juknis_files WHERE competition_id=? ORDER BY seq', mj[1]);
+      return new Response(parts.map(r => r.data).join(''), { headers: { 'content-type': 'text/plain', 'cache-control': 'public, max-age=120' } });
+    }
+
     // ---- Admin ----
     if (p === 'admin/login' && m === 'POST') {
       if (!env.ADMIN_PASSWORD) return J({ error: 'ADMIN_PASSWORD belum diatur di Cloudflare.' }, 500);
@@ -155,10 +167,12 @@ export async function onRequest({ request: req, env, params }) {
     if (p === 'admin/data') return J({ settings: await settings(db), draw: await drawInfo(db, await settings(db)), schools: await all(db, 'SELECT * FROM schools ORDER BY name'),
       competitions: await all(db, 'SELECT * FROM competitions ORDER BY id'), entries: await loadEntries(db, true),
       plans: await all(db, 'SELECT * FROM plans ORDER BY date,id'),
-      judges: await all(db, 'SELECT id,competition_id,name,username,finished FROM judges ORDER BY id'), scores: (await all(db, 'SELECT judge_id,entry_id,scores,total FROM scores')).map(r => ({ ...r, scores: JSON.parse(r.scores) })) });
+      judges: await all(db, 'SELECT id,competition_id,name,username,finished,finished2 FROM judges ORDER BY id'), scores: (await all(db, 'SELECT judge_id,entry_id,stage,scores,total FROM scores')).map(r => ({ ...r, scores: JSON.parse(r.scores) })) });
     if (p === 'admin/settings' && m === 'PUT') {
       const b = await req.json(), lim = { cert: 6000, logos: 900000, wa: 1500 }; if ('wa' in b) b.wa = waClean(b.wa);
-      await db.batch(['event_name', 'event_sub', 'event_date', 'event_place', 'contact', 'open', 'allow_overlap', 'number_scope', 'cert', 'logos', 'wa', 'draw_open', 'draw_comp', 'draw_style', 'wheel_numbers', 'grades', 'req_raport', 'req_nisnss']
+      if ('wa_group' in b) b.wa_group = linkOk(b.wa_group, WA_RE, 'Link grup WhatsApp');
+      if ('drive_link' in b) b.drive_link = linkOk(b.drive_link, DRIVE_RE, 'Link Google Drive');
+      await db.batch(['event_name', 'event_sub', 'event_date', 'event_place', 'contact', 'open', 'allow_overlap', 'number_scope', 'cert', 'logos', 'wa', 'draw_open', 'draw_comp', 'draw_style', 'wheel_numbers', 'grades', 'req_raport', 'req_nisnss', 'reg_start', 'reg_end', 'drive_link', 'wa_group']
         .filter(k => k in b).map(k => db.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)').bind(k, str(b[k], lim[k] || 300))));
       return J({ ok: true });
     }
@@ -174,16 +188,16 @@ export async function onRequest({ request: req, env, params }) {
       return J({ ok: true });
     }
     if (p === 'admin/competitions' && m === 'POST') {
-      await db.prepare('INSERT INTO competitions (name,type,description,team_min,team_max,schedule,active,criteria) VALUES (?,?,?,?,?,?,?,?)').bind(...compFields(await req.json())).run();
+      await db.prepare('INSERT INTO competitions (name,type,description,team_min,team_max,schedule,active,criteria,stages,finalists,wa_group) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(...compFields(await req.json())).run();
       return J({ ok: true });
     }
     if ((x = p.match(/^admin\/competitions\/(\d+)$/))) {
-      if (m === 'PUT') await db.prepare('UPDATE competitions SET name=?,type=?,description=?,team_min=?,team_max=?,schedule=?,active=?,criteria=? WHERE id=?').bind(...compFields(await req.json()), x[1]).run();
+      if (m === 'PUT') await db.prepare('UPDATE competitions SET name=?,type=?,description=?,team_min=?,team_max=?,schedule=?,active=?,criteria=?,stages=?,finalists=?,wa_group=? WHERE id=?').bind(...compFields(await req.json()), x[1]).run();
       if (m === 'DELETE') await db.prepare('DELETE FROM competitions WHERE id=?').bind(x[1]).run();
       return J({ ok: true });
     }
     if ((x = p.match(/^admin\/entries\/(\d+)$/))) {
-      if (m === 'PUT') await db.prepare('UPDATE entries SET rank=? WHERE id=?').bind(str((await req.json()).rank, 30), x[1]).run();
+      if (m === 'PUT') { const b = await req.json(); if ('rank' in b) await db.prepare('UPDATE entries SET rank=? WHERE id=?').bind(str(b.rank, 30), x[1]).run(); if ('finalist' in b) await db.prepare('UPDATE entries SET finalist=? WHERE id=?').bind(b.finalist ? 1 : 0, x[1]).run(); }
       if (m === 'DELETE') await db.prepare('DELETE FROM entries WHERE id=?').bind(x[1]).run();
       return J({ ok: true });
     }
@@ -200,6 +214,44 @@ export async function onRequest({ request: req, env, params }) {
       const row = (await all(db, `SELECT ${x[2] === 'raport' ? 'raport' : 'nisn_ss'} f FROM members WHERE id=?`, x[1]))[0], mm = String(row ? row.f : '').match(/^data:(image\/[\w+.-]+);base64,(.+)$/);
       if (!mm) return J({ error: 'Berkas tidak ada.' }, 404);
       return new Response(Uint8Array.from(atob(mm[2]), c => c.charCodeAt(0)), { headers: { 'content-type': mm[1], 'cache-control': 'private, max-age=600' } });
+    }
+
+    if ((x = p.match(/^admin\/juknis\/(\d+)$/))) {
+      if (m === 'PUT') {
+        const b = await req.json(), d = String(b.data || '');
+        if (!d.startsWith('JVBER')) bad('File harus berupa PDF.');
+        if (d.length > 6e6) bad('Ukuran PDF maksimal sekitar 4 MB.');
+        await db.prepare('DELETE FROM juknis_files WHERE competition_id=?').bind(x[1]).run();
+        const ch = []; for (let i = 0, n = 0; i < d.length; i += 700000, n++) ch.push(db.prepare('INSERT INTO juknis_files (competition_id,seq,data) VALUES (?,?,?)').bind(x[1], n, d.slice(i, i + 700000)));
+        await db.batch(ch); await db.prepare('UPDATE competitions SET juknis=? WHERE id=?').bind(str(b.name, 120) || 'juknis.pdf', x[1]).run();
+      }
+      if (m === 'DELETE') { await db.prepare('DELETE FROM juknis_files WHERE competition_id=?').bind(x[1]).run(); await db.prepare("UPDATE competitions SET juknis='' WHERE id=?").bind(x[1]).run(); }
+      return J({ ok: true });
+    }
+    if ((x = p.match(/^admin\/competitions\/(\d+)\/(finalists|stage)$/)) && m === 'POST') {
+      const cid = +x[1], b = await req.json(), c = (await all(db, 'SELECT * FROM competitions WHERE id=?', cid))[0] || bad('Cabang tidak ditemukan.');
+      if (c.stages !== 2) bad('Cabang ini tidak memakai sistem penyisihan.');
+      const js = await all(db, 'SELECT * FROM judges WHERE competition_id=?', cid);
+      if (x[2] === 'finalists') {
+        if (c.cur_stage !== 1) bad('Babak final sudah dimulai.');
+        if (!js.length || js.some(j => !j.finished)) bad('Semua juri harus menyelesaikan penilaian penyisihan lebih dulu.');
+        const n = int(b.n, c.finalists, 1);
+        const rows = await all(db, 'SELECT e.id, AVG(s.total) a FROM entries e JOIN scores s ON s.entry_id=e.id AND s.stage=1 WHERE e.competition_id=? GROUP BY e.id ORDER BY a DESC', cid);
+        if (!rows.length) bad('Belum ada nilai penyisihan.');
+        const cut = rows[Math.min(n, rows.length) - 1].a, chosen = rows.filter(r => r.a >= cut).map(r => r.id);
+        await db.prepare('UPDATE entries SET finalist=0 WHERE competition_id=?').bind(cid).run();
+        await db.batch(chosen.map(id => db.prepare('UPDATE entries SET finalist=1 WHERE id=?').bind(id)));
+        return J({ ok: true, count: chosen.length });
+      }
+      if (b.action === 'start_final') {
+        if (c.cur_stage !== 1) bad('Babak final sudah dimulai.');
+        if (!js.length || js.some(j => !j.finished)) bad('Semua juri harus menyelesaikan penilaian penyisihan lebih dulu.');
+        if (!(await all(db, 'SELECT COUNT(*) n FROM entries WHERE competition_id=? AND finalist=1', cid))[0].n) bad('Tetapkan finalis terlebih dahulu.');
+        await db.prepare('UPDATE competitions SET cur_stage=2 WHERE id=?').bind(cid).run();
+        await db.prepare('UPDATE judges SET finished2=0 WHERE competition_id=?').bind(cid).run();
+      } else if (b.action === 'back_prelim') await db.prepare('UPDATE competitions SET cur_stage=1 WHERE id=?').bind(cid).run();
+      else bad('Aksi tidak dikenal.');
+      return J({ ok: true });
     }
 
     // ---- Admin: tahapan rencana ----
@@ -223,7 +275,7 @@ export async function onRequest({ request: req, env, params }) {
       return J({ ok: true });
     }
     if ((x = p.match(/^admin\/judges\/(\d+)(\/reopen)?$/))) {
-      if (x[2] && m === 'POST') await db.prepare('UPDATE judges SET finished=0 WHERE id=?').bind(x[1]).run();
+      if (x[2] && m === 'POST') await db.prepare('UPDATE judges SET finished=CASE WHEN (SELECT stages=1 OR cur_stage=1 FROM competitions WHERE id=competition_id) THEN 0 ELSE finished END, finished2=CASE WHEN (SELECT stages=2 AND cur_stage=2 FROM competitions WHERE id=competition_id) THEN 0 ELSE finished2 END WHERE id=?').bind(x[1]).run();
       else if (m === 'PUT') {
         const b = await req.json(), un = str(b.username, 30).toLowerCase();
         if (!/^[a-z0-9._-]{3,30}$/.test(un) || !str(b.name, 80)) bad('Nama atau username tidak valid.');
@@ -246,33 +298,33 @@ export async function onRequest({ request: req, env, params }) {
       const jid = await judgeId(req, env), j = jid && (await all(db, 'SELECT * FROM judges WHERE id=?', jid))[0];
       if (!j) return J({ error: 'Silakan masuk sebagai juri.' }, 401);
       const c = (await all(db, 'SELECT * FROM competitions WHERE id=?', j.competition_id))[0], st = await settings(db), t0 = startAt(st, c), started = Date.now() >= t0;
-      const cr = JSON.parse(c.criteria || '[]');
+      const cr = JSON.parse(c.criteria || '[]'), stage = c.stages === 2 ? c.cur_stage : 1, fin = !!(stage === 2 ? j.finished2 : j.finished);
       if (p === 'judge/data') {
-        const sc = Object.fromEntries((await all(db, 'SELECT entry_id,scores FROM scores WHERE judge_id=?', jid)).map(r => [r.entry_id, JSON.parse(r.scores)]));
-        const entries = (await loadEntries(db, false)).filter(e => e.competition_id === c.id).map(e => ({ id: e.id, school: e.school, number: e.number, members: e.members, scores: sc[e.id] || null }));
+        const sc = Object.fromEntries((await all(db, 'SELECT entry_id,scores FROM scores WHERE judge_id=? AND stage=?', jid, stage)).map(r => [r.entry_id, JSON.parse(r.scores)]));
+        const entries = (await loadEntries(db, false)).filter(e => e.competition_id === c.id && (stage === 1 || e.finalist)).map(e => ({ id: e.id, school: e.school, number: e.number, members: e.members, scores: sc[e.id] || null }));
         entries.sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9) || a.school.localeCompare(b.school));
-        return J({ judge: { name: j.name, finished: !!j.finished }, competition: { name: c.name, type: c.type, schedule: c.schedule, criteria: cr }, started, start_at: new Date(t0 + 7 * 3600e3).toISOString().slice(0, 10), entries, event: st.event_name });
+        return J({ judge: { name: j.name, finished: fin }, competition: { name: c.name, type: c.type, schedule: c.schedule, criteria: cr, stages: c.stages, stage }, started, start_at: new Date(t0 + 7 * 3600e3).toISOString().slice(0, 10), entries, event: st.event_name });
       }
       if (p === 'judge/scores' && m === 'PUT') {
         if (!started) bad('Penilaian baru dapat diisi mulai hari pelaksanaan lomba.');
-        if (j.finished) bad('Penilaian sudah diselesaikan dan dikunci. Hubungi admin untuk membuka kunci.');
+        if (fin) bad('Penilaian sudah diselesaikan dan dikunci. Hubungi admin untuk membuka kunci.');
         if (!cr.length) bad('Kriteria penilaian belum diatur admin.');
-        const ids = new Set((await all(db, 'SELECT id FROM entries WHERE competition_id=?', c.id)).map(r => r.id)), rows = (await req.json()).rows || [], st2 = [];
+        const ids = new Set((await all(db, 'SELECT id FROM entries WHERE competition_id=? AND (?=1 OR finalist=1)', c.id, stage)).map(r => r.id)), rows = (await req.json()).rows || [], st2 = [];
         for (const r of rows) {
           if (!ids.has(+r.entry_id)) bad('Peserta tidak termasuk cabang Anda.');
           const v = (r.scores || []).map(Number);
-          if (v.length !== cr.length || v.some((n, i) => !Number.isFinite(n) || n < 0 || n > cr[i].max)) bad(`Nilai harus angka 0 sampai nilai maksimum tiap kriteria (${cr.map(k => k.name + ' ≤ ' + k.max).join(', ')}).`);
-          st2.push(db.prepare('INSERT OR REPLACE INTO scores (judge_id,entry_id,scores,total) VALUES (?,?,?,?)').bind(jid, +r.entry_id, JSON.stringify(v), Math.round(v.reduce((a, b) => a + b, 0) * 100) / 100));
+          if (v.length !== cr.length || v.some((n, i) => !Number.isFinite(n) || n < (cr[i].min || 0) || n > cr[i].max)) bad(`Nilai harus angka dalam batas tiap kriteria (${cr.map(k => k.name + ' ' + (k.min || 0) + '–' + k.max).join(', ')}).`);
+          st2.push(db.prepare('INSERT OR REPLACE INTO scores (judge_id,entry_id,stage,scores,total) VALUES (?,?,?,?,?)').bind(jid, +r.entry_id, stage, JSON.stringify(v), Math.round(v.reduce((a, b) => a + b, 0) * 100) / 100));
         }
         if (st2.length) await db.batch(st2);
         return J({ ok: true, saved: st2.length });
       }
       if (p === 'judge/finish' && m === 'POST') {
         if (!started) bad('Penilaian belum dibuka.');
-        const tot = (await all(db, 'SELECT COUNT(*) n FROM entries WHERE competition_id=?', c.id))[0].n, got = (await all(db, 'SELECT COUNT(*) n FROM scores WHERE judge_id=?', jid))[0].n;
+        const tot = (await all(db, 'SELECT COUNT(*) n FROM entries WHERE competition_id=? AND (?=1 OR finalist=1)', c.id, stage))[0].n, got = (await all(db, 'SELECT COUNT(*) n FROM scores WHERE judge_id=? AND stage=?', jid, stage))[0].n;
         if (!tot) bad('Belum ada peserta pada cabang ini.');
         if (got < tot) bad(`Masih ada ${tot - got} peserta yang belum dinilai.`);
-        await db.prepare('UPDATE judges SET finished=1 WHERE id=?').bind(jid).run();
+        await db.prepare(`UPDATE judges SET ${stage === 2 ? 'finished2' : 'finished'}=1 WHERE id=?`).bind(jid).run();
         return J({ ok: true });
       }
     }

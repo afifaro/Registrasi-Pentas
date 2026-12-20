@@ -1,40 +1,43 @@
 <!doctype html>
 <html lang="id">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b5d3b">
 <title>Pendaftaran Lomba</title><link rel="stylesheet" href="style.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 </head>
 <body>
+<a class="skip" href="#cabang">Lewati ke konten</a>
 <header class="hero"><div class="wrap">
   <div class="logos" id="logos"></div>
-  <p id="sub"></p><h1 id="ev">Memuat…</h1><p id="meta"></p>
-  <div class="cd" id="hcd"></div><p id="hcdn" class="mut" style="color:#d4eadd"></p><p id="nextp" class="nextp"></p>
+  <p class="eyebrow" id="sub"></p><h1 id="ev">Memuat…</h1><div class="chips" id="meta"></div>
+  <div class="cd" id="hcd"></div><p id="hcdn" class="hcdn"></p><p id="nextp" class="nextp"></p>
+  <div class="cta" id="cta"></div>
 </div></header>
-<nav><div class="wrap"><a href="#cabang">Cabang lomba</a><a href="#rencana">Rencana</a><a href="#daftar">Daftar</a><a href="#peserta">Peserta</a><a href="#undian">Undian</a><a href="#nomor">Nomor peserta</a></div></nav>
+<nav id="nav" aria-label="Menu halaman"><div class="wrap"><a href="#rencana">Rencana</a><a href="#cabang">Cabang &amp; juknis</a><a href="#daftar">Daftar</a><a href="#peserta">Peserta</a><a href="#undian">Undian</a><a href="#nomor">Nomor peserta</a></div></nav>
 <main class="wrap">
   <div class="stats" id="stats"></div>
   <section id="rencana"><h2>Tahapan &amp; rencana kegiatan</h2><div class="tl" id="tl"></div></section>
-  <section id="cabang"><h2>Cabang lomba</h2><div class="grid" id="cgrid"></div></section>
+  <section id="cabang"><h2>Cabang lomba, juknis &amp; tata tertib</h2><div class="grid" id="cgrid"></div></section>
 
   <section id="daftar"><h2>Pendaftaran peserta</h2>
-    <div id="closed" class="card err hide">Pendaftaran sedang ditutup.</div>
-    <form id="f" class="card">
+    <div id="regmsg"></div>
+    <div id="done" class="card done hide"></div>
+    <form id="f" class="card hide">
+      <div id="driveinfo"></div>
       <div class="g2"><div><label for="school">Sekolah</label><select id="school" required></select></div>
-      <div><label for="coach">Nama pembimbing</label><input id="coach" required maxlength="80"></div>
-      <div><label for="phone">No. HP / WhatsApp (opsional)</label><input id="phone" maxlength="20" inputmode="tel"></div></div>
+      <div><label for="coach">Nama pembimbing</label><input id="coach" required maxlength="80" autocomplete="name"></div>
+      <div><label for="phone">No. HP / WhatsApp (opsional)</label><input id="phone" maxlength="20" inputmode="tel" autocomplete="tel"></div></div>
       <label for="csel">Cabang lomba</label>
       <div class="row"><select id="csel" style="flex:1;min-width:200px"></select><button type="button" id="cadd" class="ghost">Tambah cabang</button></div>
-      <p id="sinfo" class="mut"></p>
-      <div id="elist"></div>
-      <p id="msg" role="alert" class="err"></p>
-      <button id="send">Kirim pendaftaran</button>
+      <p id="sinfo" class="mut"></p><div id="elist"></div>
+      <p id="msg" role="alert" class="err"></p><button id="send">Kirim pendaftaran</button>
     </form>
   </section>
 
   <section id="peserta"><h2>Peserta yang sudah mendaftar</h2>
     <div class="card"><div class="row"><select id="pf" style="max-width:340px"></select><span class="mut" id="pc"></span></div>
-    <div class="scroll"><table><thead><tr><th>Sekolah</th><th>Cabang</th><th>Peserta</th><th>No.</th></tr></thead><tbody id="prow"></tbody></table></div></div>
+    <table class="rt"><thead><tr><th>Sekolah</th><th>Cabang</th><th>Peserta</th><th>No.</th></tr></thead><tbody id="prow"></tbody></table></div>
     <h3 class="serif">Status per sekolah</h3><div class="grid" id="sgrid"></div>
   </section>
 
@@ -42,6 +45,7 @@
     <p id="dstat" class="mut" style="margin-top:0"></p>
     <div class="dgrid"><div><div id="dstage"></div><div id="dres" class="dres" aria-live="polite"></div></div>
     <div><p class="mut" style="margin-top:0">Setiap sekolah menekan tombol bertuliskan nama sekolahnya untuk memutar. Nomor yang sudah keluar tidak akan muncul lagi.</p><div class="sgrid" id="dschools"></div></div></div></div></section>
+
   <section id="nomor"><h2>Rekap nomor peserta</h2><div id="nrec"></div></section>
 </main>
 <div class="wa" id="wa"></div>
@@ -52,22 +56,21 @@ let D, nextT = 0;
 const cmap = () => Object.fromEntries(D.competitions.map(c => [c.id, c]));
 async function init() {
   D = await api('config'); const S = D.settings; document.title = S.event_name;
-  $('#ev').textContent = S.event_name; $('#sub').textContent = S.event_sub;
-  $('#meta').textContent = [fmtDate(S.event_date), S.event_place].filter(Boolean).join(' · ');
-  $('#ft').textContent = S.contact;
+  $('#ev').textContent = S.event_name; $('#sub').textContent = S.event_sub; $('#ft').textContent = S.contact;
+  $('#meta').innerHTML = [fmtDate(S.event_date), S.event_place].filter(Boolean).map(t => `<span class="chip">${esc(t)}</span>`).join('');
   $('#logos').innerHTML = JSON.parse(S.logos || '[]').map(u => `<img src="${u}" alt="">`).join('');
-  if (S.open !== '1') { $('#closed').classList.remove('hide'); $('#f').classList.add('hide'); }
   const E = D.entries, active = new Set(E.map(e => e.school_id));
   $('#stats').innerHTML = [[D.competitions.length, 'Cabang lomba'], [`${active.size}/${D.schools.length}`, 'Sekolah mendaftar'], [E.length, 'Entri terdaftar'], [E.reduce((a, e) => a + e.members.length, 0), 'Peserta']]
     .map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('');
   $('#cgrid').innerHTML = D.competitions.map(c => {
     const n = E.filter(e => e.competition_id === c.id).length, pct = D.schools.length ? Math.round(n / D.schools.length * 100) : 0;
-    return `<div class="card cc"><span class="tag">${typeLabel(c)}</span><h3>${esc(c.name)}</h3><div class="mut">${esc(c.description)}</div>
+    return `<div class="card cc"><div><span class="tag">${typeLabel(c)}</span>${c.stages === 2 ? '<span class="tag gold">Penyisihan + Final</span>' : ''}</div><h3>${esc(c.name)}</h3><div class="mut">${esc(c.description)}</div>
       ${c.schedule ? `<div class="mut">${fmtDate(c.schedule)}</div><div class="ok" data-t="${ts(c.schedule)}"></div>` : ''}
-      <div class="bar"><i style="width:${pct}%"></i></div><div class="mut">${n} dari ${D.schools.length} sekolah sudah mengisi</div></div>`;
+      <div class="bar"><i style="width:${pct}%"></i></div><div class="mut">${n} dari ${D.schools.length} sekolah sudah mengisi</div>
+      <div class="row" style="margin-top:.7rem">${c.juknis ? `<button class="ghost sm" data-jv="${c.id}">📄 Lihat juknis</button><button class="ghost sm" data-jd="${c.id}" data-n="${esc(c.juknis)}">Unduh PDF</button>` : '<span class="mut">Juknis belum diunggah</span>'}</div></div>`;
   }).join('') || '<p class="mut">Belum ada cabang lomba.</p>';
   $('#school').innerHTML = '<option value="">— pilih sekolah —</option>' + D.schools.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
-  drawCsel();
+  drawReg(); drawCsel();
   $('#pf').innerHTML = '<option value="">Semua cabang</option>' + D.competitions.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
   drawPeserta(); drawSchools(); drawNomor(); drawPlans(); drawWa(); drawDraw();
   nextT = ts(S.event_date); tick();
@@ -81,6 +84,36 @@ function tick() {
 }
 setInterval(tick, 1000);
 
+// ---------- Status pendaftaran ----------
+function drawReg() {
+  const r = D.reg, S = D.settings; $('#f').classList.toggle('hide', r.status !== 'open');
+  $('#regmsg').innerHTML = r.status === 'open' ? (r.end ? `<div class="notice">Pendaftaran dibuka sampai <b>${fmtDate(r.end)}</b> · <span class="ok" data-t="${ts(r.end)}"></span></div>` : '')
+    : r.status === 'soon' ? `<div class="notice"><b>Pendaftaran belum dibuka.</b> Dibuka pada ${fmtDate(r.start)}.<div class="ok" data-t="${ts(r.start)}"></div><div class="mut">Sementara itu, juknis dan tata tertib sudah dapat diunduh di bagian Cabang lomba.</div></div>`
+    : r.status === 'ended' ? `<div class="notice"><b>Pendaftaran telah ditutup</b>${r.end ? ' pada ' + fmtDate(r.end) : ''}. Juknis dan tata tertib tetap dapat diunduh di bagian Cabang lomba.</div>`
+    : '<div class="notice"><b>Pendaftaran belum dibuka atau sedang ditutup oleh panitia.</b> Juknis dan tata tertib tetap dapat diunduh di bagian Cabang lomba.</div>';
+  $('#driveinfo').innerHTML = S.drive_link ? `<div class="notice"><b>Berkas pendukung (PDF)</b><div class="mut">Unggah PDF rapor dan screenshot NISN setiap peserta ke folder Google Drive panitia, beri nama <i>NISN_rapor.pdf</i> dan <i>NISN_nisn.pdf</i>, lalu tempel link berbagi (akses “siapa saja yang memiliki link”) pada kolom di bawah.</div>
+    <a class="btn gold sm" style="margin-top:.5rem" href="${esc(S.drive_link)}" target="_blank" rel="noopener">Buka folder Google Drive</a></div>` : '';
+  $('#cta').innerHTML = (r.status === 'open' ? '<a class="btn gold" href="#daftar">Daftar sekarang</a>' : `<span class="chip">${r.status === 'soon' ? 'Pendaftaran segera dibuka' : 'Pendaftaran ditutup'}</span>`) + '<a class="btn light" href="#cabang">Juknis &amp; tata tertib</a>';
+}
+
+// ---------- Juknis ----------
+async function getPdf(id) {
+  const r = await fetch('/api/juknis/' + id); if (!r.ok) throw new Error('Juknis belum tersedia.');
+  return (await fetch('data:application/pdf;base64,' + (await r.text()))).blob();
+}
+$('#cgrid').onclick = async e => {
+  const b = e.target.closest('[data-jv],[data-jd]'); if (!b) return;
+  const view = !!b.dataset.jv, id = b.dataset.jv || b.dataset.jd, w = view ? window.open('', '_blank') : null; b.disabled = true;
+  try {
+    const url = URL.createObjectURL(await getPdf(id));
+    if (view) { if (w) w.location = url; else location.href = url; }
+    else { const a = document.createElement('a'); a.href = url; a.download = b.dataset.n || 'juknis.pdf'; document.body.append(a); a.click(); a.remove(); }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (x) { if (w) w.close(); alert(x.message); }
+  b.disabled = false;
+};
+
+// ---------- Formulir ----------
 function freeComps() {
   const sid = +$('#school').value, taken = new Set(D.entries.filter(e => e.school_id === sid).map(e => e.competition_id));
   const inForm = new Set([...document.querySelectorAll('.entry')].map(x => +x.dataset.c));
@@ -89,7 +122,7 @@ function freeComps() {
 function drawCsel() {
   const f = freeComps(), sid = $('#school').value;
   $('#csel').innerHTML = f.map(c => `<option value="${c.id}">${esc(c.name)} — ${typeLabel(c)}</option>`).join('') || '<option value="">(tidak ada cabang tersisa)</option>';
-  $('#sinfo').textContent = sid ? `${D.competitions.length - f.length - document.querySelectorAll('.entry').length} cabang sudah terisi oleh sekolah ini; cabang yang sudah terisi tidak muncul di daftar.` : '';
+  $('#sinfo').textContent = sid ? 'Cabang yang sudah diisi sekolah ini tidak muncul di daftar.' : '';
 }
 $('#school').onchange = () => { $('#elist').innerHTML = ''; drawCsel(); };
 $('#cadd').onclick = () => {
@@ -102,8 +135,8 @@ $('#cadd').onclick = () => {
       <div class="g3"><div><label>Nama lengkap</label><input class="n" maxlength="80" ${req ? 'required' : ''}></div>
       <div><label>NISN (10 digit)</label><input class="s" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" ${req ? 'required' : ''}></div>
       <div><label>Kelas</label><select class="k" ${req ? 'required' : ''}><option value="">—</option>${gl.map(g => `<option>${esc(g)}</option>`).join('')}</select></div></div>
-      <div class="g2"><div><label>Foto rapor${rr ? ' (wajib)' : ' (opsional)'}</label><input class="r" type="file" accept="image/*" ${rr && req ? 'required' : ''}></div>
-      <div><label>Screenshot NISN${rn ? ' (wajib)' : ' (opsional)'}</label><input class="x" type="file" accept="image/*" ${rn && req ? 'required' : ''}></div></div></div>`; }).join('');
+      <div class="g2"><div><label>Link PDF rapor (Google Drive)${rr ? ' — wajib' : ' (opsional)'}</label><input class="r" type="url" placeholder="https://drive.google.com/file/d/…" pattern="https://(drive|docs)[.]google[.]com/.*" ${rr && req ? 'required' : ''}></div>
+      <div><label>Link PDF screenshot NISN${rn ? ' — wajib' : ' (opsional)'}</label><input class="x" type="url" placeholder="https://drive.google.com/file/d/…" pattern="https://(drive|docs)[.]google[.]com/.*" ${rn && req ? 'required' : ''}></div></div></div>`; }).join('');
   d.querySelector('.del').onclick = () => { d.remove(); drawCsel(); };
   $('#elist').append(d); drawCsel(); d.querySelector('.n').focus();
 };
@@ -111,32 +144,39 @@ $('#f').onsubmit = async e => {
   e.preventDefault(); const msg = $('#msg'); msg.className = 'err'; msg.textContent = '';
   const blocks = [...document.querySelectorAll('.entry')];
   if (!blocks.length) return msg.textContent = 'Tambahkan minimal satu cabang lomba.';
-  $('#send').disabled = true; msg.className = 'mut'; msg.textContent = 'Memproses foto dan mengirim data…';
+  $('#send').disabled = true; msg.className = 'mut'; msg.textContent = 'Mengirim data…';
   try {
-    const entries = [];
-    for (const x of blocks) {
-      const members = [];
-      for (const mb of x.querySelectorAll('.mb')) {
-        const name = mb.querySelector('.n').value.trim(); if (!name) continue;
-        const rf = mb.querySelector('.r').files[0], xf = mb.querySelector('.x').files[0];
-        members.push({ name, nisn: mb.querySelector('.s').value, grade: mb.querySelector('.k').value, raport: rf ? await imgToData(rf) : '', nisn_ss: xf ? await imgToData(xf) : '' });
-      }
-      entries.push({ competition_id: +x.dataset.c, members });
-    }
+    const entries = blocks.map(x => ({ competition_id: +x.dataset.c, members: [...x.querySelectorAll('.mb')].filter(mb => mb.querySelector('.n').value.trim())
+      .map(mb => ({ name: mb.querySelector('.n').value.trim(), nisn: mb.querySelector('.s').value, grade: mb.querySelector('.k').value, raport: mb.querySelector('.r').value.trim(), nisn_ss: mb.querySelector('.x').value.trim() })) }));
     const sid = +$('#school').value;
     await api('register', 'POST', { school_id: sid, coach: $('#coach').value, phone: $('#phone').value, entries });
-    await init(); $('#school').value = sid; $('#elist').innerHTML = ''; drawCsel();
-    msg.className = 'ok'; msg.innerHTML = 'Pendaftaran berhasil. <button type="button" class="ghost sm" id="dl">Unduh bukti sekolah (PDF)</button>';
-    $('#dl').onclick = () => proof(sid);
+    const cm = cmap(), groups = [];
+    if (D.settings.wa_group) groups.push(['Grup WhatsApp peserta', D.settings.wa_group]);
+    entries.forEach(en => { const c = cm[en.competition_id]; if (c && c.wa_group) groups.push(['Grup ' + c.name, c.wa_group]); });
+    await init(); $('#school').value = sid; $('#elist').innerHTML = ''; drawCsel(); msg.textContent = ''; showDone(sid, groups);
   } catch (x) { msg.className = 'err'; msg.textContent = x.message; } finally { $('#send').disabled = false; }
 };
+let rdTimer;
+function showDone(sid, groups) {
+  const box = $('#done'); box.classList.remove('hide');
+  box.innerHTML = `<h3 class="serif" style="margin-top:0">✅ Pendaftaran berhasil</h3><p>Unduh bukti pendaftaran sekolah Anda, lalu bergabunglah ke grup WhatsApp untuk informasi selanjutnya.</p>
+    <div class="row"><button type="button" id="dl">Unduh bukti sekolah (PDF)</button>${groups.map(([t, u]) => `<a class="btn gold" href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`).join('')}</div>
+    ${groups.length ? '<p class="mut" id="rdp">Anda akan diarahkan ke grup WhatsApp dalam <b id="rdn">10</b> detik. <button type="button" class="ghost sm" id="rdc">Batalkan</button></p>' : ''}`;
+  $('#dl').onclick = () => proof(sid); box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  clearInterval(rdTimer);
+  if (groups.length) { let n = 10; rdTimer = setInterval(() => { n--; $('#rdn').textContent = n; if (n <= 0) { clearInterval(rdTimer); location.href = groups[0][1]; } }, 1000);
+    $('#rdc').onclick = () => { clearInterval(rdTimer); $('#rdp').remove(); }; }
+}
 function proof(sid) {
   const s = D.schools.find(x => x.id === sid); downloadProof(s.name, D.entries.filter(e => e.school_id === sid), D.settings);
 }
+
+// ---------- Daftar peserta & rekap ----------
 function drawPeserta() {
   const f = +$('#pf').value, list = D.entries.filter(e => !f || e.competition_id === f);
   $('#pc').textContent = list.length + ' entri';
-  $('#prow').innerHTML = list.map(e => `<tr><td>${esc(e.school)}</td><td>${esc(e.competition)}</td><td>${e.members.map((n, i) => esc(n) + (e.mgrades && e.mgrades[i] ? ` <span class="mut">(Kelas ${esc(e.mgrades[i])})</span>` : '')).join('<br>')}</td><td>${e.number ?? ''}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">Belum ada peserta.</td></tr>';
+  $('#prow').innerHTML = list.map(e => `<tr><td data-l="Sekolah">${esc(e.school)}</td><td data-l="Cabang">${esc(e.competition)}${e.finalist ? ' <span class="tag gold">Finalis</span>' : ''}</td>
+    <td data-l="Peserta">${e.members.map((n, i) => esc(n) + (e.mgrades && e.mgrades[i] ? ` <span class="mut">(Kelas ${esc(e.mgrades[i])})</span>` : '')).join('<br>')}</td><td data-l="No.">${e.number ?? ''}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">Belum ada peserta.</td></tr>';
 }
 $('#pf').onchange = drawPeserta;
 function drawSchools() {
@@ -150,10 +190,10 @@ function drawNomor() {
   let out = '';
   if (D.draw.scope === 'all') {
     const l = D.draw.items.filter(i => i.number != null).sort((a, b) => a.number - b.number);
-    out = l.length ? `<div class="card"><h3 class="serif" style="margin-top:0">Nomor undian sekolah (berlaku untuk semua cabang)</h3><table><tbody>${l.map(i => `<tr><td style="width:3.5rem"><b class="serif" style="font-size:1.3rem;color:var(--g)">${i.number}</b></td><td>${esc(i.name)}</td><td class="mut">${D.entries.filter(e => e.school_id === i.id).map(e => esc(e.competition)).join(', ')}</td></tr>`).join('')}</tbody></table></div>` : '';
+    out = l.length ? `<div class="card"><h3 class="serif" style="margin-top:0">Nomor undian sekolah (berlaku untuk semua cabang)</h3><table class="rt"><tbody>${l.map(i => `<tr><td data-l="No." style="width:3.5rem"><b class="serif" style="font-size:1.3rem;color:var(--g)">${i.number}</b></td><td data-l="Sekolah">${esc(i.name)}</td><td data-l="Cabang" class="mut">${D.entries.filter(e => e.school_id === i.id).map(e => esc(e.competition)).join(', ')}</td></tr>`).join('')}</tbody></table></div>` : '';
   } else out = D.competitions.map(c => {
     const l = D.entries.filter(e => e.competition_id === c.id && e.number != null).sort((a, b) => a.number - b.number);
-    return l.length ? `<div class="card"><h3 class="serif" style="margin-top:0">${esc(c.name)}</h3><table><tbody>${l.map(e => `<tr><td style="width:3.5rem"><b class="serif" style="font-size:1.3rem;color:var(--g)">${e.number}</b></td><td>${esc(e.school)}</td><td>${e.members.map(esc).join(', ')}</td></tr>`).join('')}</tbody></table></div>` : '';
+    return l.length ? `<div class="card"><h3 class="serif" style="margin-top:0">${esc(c.name)}</h3><table class="rt"><tbody>${l.map(e => `<tr><td data-l="No." style="width:3.5rem"><b class="serif" style="font-size:1.3rem;color:var(--g)">${e.number}</b></td><td data-l="Sekolah">${esc(e.school)}</td><td data-l="Peserta">${e.members.map(esc).join(', ')}</td></tr>`).join('')}</tbody></table></div>` : '';
   }).join('');
   $('#nrec').innerHTML = out || '<p class="mut">Nomor peserta akan tampil di sini setelah undian dilakukan.</p>';
 }
@@ -174,6 +214,7 @@ function drawWa() {
   $('#wa').innerHTML = a.map(w => `<a href="https://wa.me/${w.phone}?text=${encodeURIComponent(w.msg || 'Assalamualaikum, saya ingin bertanya tentang ' + D.settings.event_name)}" target="_blank" rel="noopener" aria-label="WhatsApp: ${esc(w.label)}"><span>${esc(w.label)}</span>
     <svg viewBox="0 0 24 24" width="28" height="28" fill="#fff" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg></a>`).join('');
 }
+
 // ---------- Undian ----------
 let spinning = false, wrot = 0, lastKey = '';
 function wheelDraw(nums) {
@@ -227,9 +268,11 @@ async function spinFor(sid) {
 $('#dschools').onclick = e => { const b = e.target.closest('[data-sid]'); if (b && !b.disabled) spinFor(+b.dataset.sid); };
 async function refresh() {
   if (spinning) return;
-  try { const d = await api('config'); Object.assign(D, { draw: d.draw, entries: d.entries, schools: d.schools, settings: d.settings }); drawDraw(); drawNomor(); drawSchools(); } catch {}
+  try { const d = await api('config'); Object.assign(D, { draw: d.draw, entries: d.entries, schools: d.schools, settings: d.settings, reg: d.reg }); drawReg(); drawDraw(); drawNomor(); drawSchools(); } catch {}
 }
 setInterval(refresh, 8000);
+const io = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', scrollY > 250 && a.getAttribute('href') === '#' + en.target.id)); }), { rootMargin: '-45% 0px -50% 0px' });
+document.querySelectorAll('main section').forEach(s => io.observe(s));
 init().catch(e => $('#ev').textContent = e.message);
 </script>
 </body></html>
