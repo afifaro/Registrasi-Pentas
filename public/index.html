@@ -151,15 +151,14 @@ $('#f').onsubmit = async e => {
     const sid = +$('#school').value;
     await api('register', 'POST', { school_id: sid, coach: $('#coach').value, phone: $('#phone').value, entries });
     const cm = cmap(), groups = [];
-    if (D.settings.wa_group) groups.push(['Grup WhatsApp peserta', D.settings.wa_group]);
-    entries.forEach(en => { const c = cm[en.competition_id]; if (c && c.wa_group) groups.push(['Grup ' + c.name, c.wa_group]); });
+    entries.forEach(en => { const c = cm[en.competition_id]; if (c && c.wa_group && !groups.some(g => g[1] === c.wa_group)) groups.push(['Grup WA ' + c.name, c.wa_group]); });
     await init(); $('#school').value = sid; $('#elist').innerHTML = ''; drawCsel(); msg.textContent = ''; showDone(sid, groups);
   } catch (x) { msg.className = 'err'; msg.textContent = x.message; } finally { $('#send').disabled = false; }
 };
 let rdTimer;
 function showDone(sid, groups) {
   const box = $('#done'); box.classList.remove('hide');
-  box.innerHTML = `<h3 class="serif" style="margin-top:0">✅ Pendaftaran berhasil</h3><p>Unduh bukti pendaftaran sekolah Anda, lalu bergabunglah ke grup WhatsApp untuk informasi selanjutnya.</p>
+  box.innerHTML = `<h3 class="serif" style="margin-top:0">✅ Pendaftaran berhasil</h3><p>Unduh bukti pendaftaran sekolah Anda, lalu bergabunglah ke grup WhatsApp cabang lomba yang Anda ikuti untuk informasi selanjutnya.</p>
     <div class="row"><button type="button" id="dl">Unduh bukti sekolah (PDF)</button>${groups.map(([t, u]) => `<a class="btn gold" href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`).join('')}</div>
     ${groups.length ? '<p class="mut" id="rdp">Anda akan diarahkan ke grup WhatsApp dalam <b id="rdn">10</b> detik. <button type="button" class="ghost sm" id="rdc">Batalkan</button></p>' : ''}`;
   $('#dl').onclick = () => proof(sid); box.scrollIntoView({ behavior: 'smooth', block: 'center' });

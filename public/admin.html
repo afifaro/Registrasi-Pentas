@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Panel Admin</title><meta name="robots" content="noindex"><link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
 </head>
 <body>
 <header class="hero" style="padding:1.2rem 1rem 1.6rem"><div class="wrap row sp"><h1 style="margin:0;font-size:1.6rem">Panel admin</h1>
@@ -14,7 +16,7 @@
 <div id="app" class="hide">
 <div class="tabs" id="tabs"></div>
 
-<section id="t-reg" class="card"><div class="row sp"><h2>Pendaftar (<span id="rc"></span> entri)</h2><button id="csv" class="ghost sm">Ekspor CSV</button></div>
+<section id="t-reg" class="card"><div class="row sp"><h2>Pendaftar (<span id="rc"></span> entri)</h2><div class="row"><select id="pdfs" aria-label="Pilih sekolah untuk ekspor PDF" style="width:auto;min-height:34px;padding:.2rem .5rem"></select><button id="pdfb" class="sm">Ekspor PDF per sekolah</button><button id="csv" class="ghost sm">Ekspor CSV</button></div></div>
 <div class="scroll"><table><thead><tr><th>Sekolah</th><th>Cabang</th><th>Peserta</th><th>Pembimbing</th><th>No.</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></section>
 
 <section id="t-comp" class="hide">
@@ -28,7 +30,7 @@
 <label for="ccrit">Kriteria penilaian (satu per baris: <i>Nama | nilai minimum | nilai maksimum</i>)</label><textarea id="ccrit" rows="4" placeholder="Tajwid | 10 | 30&#10;Fashohah | 10 | 30&#10;Lagu | 20 | 40"></textarea>
 <div class="g2"><div><label for="cst">Sistem pelaksanaan</label><select id="cst"><option value="1">Langsung (satu babak)</option><option value="2">Penyisihan + Final</option></select></div>
 <div id="cfw"><label for="cfn">Jumlah finalis (yang berhak juara 1–6)</label><input id="cfn" type="number" min="1" max="50" value="6"></div></div>
-<label for="cwg">Link grup WhatsApp cabang (opsional)</label><input id="cwg" maxlength="300" placeholder="https://chat.whatsapp.com/...">
+<label for="cwg">Link grup WhatsApp peserta cabang ini (peserta diarahkan ke sini setelah mendaftar)</label><input id="cwg" maxlength="300" placeholder="https://chat.whatsapp.com/...">
 <label class="row"><input id="ca" type="checkbox" checked style="width:auto"> Cabang dibuka</label>
 <p id="cm" class="err"></p><div class="row"><button>Simpan cabang</button><button type="button" id="cx" class="ghost hide">Batal ubah</button></div></form>
 <div class="card scroll"><table><thead><tr><th>Cabang</th><th>Jenis</th><th>Jadwal</th><th>Sistem</th><th>Juknis (PDF)</th><th>Terisi</th><th></th></tr></thead><tbody id="crows"></tbody></table></div></section>
@@ -84,8 +86,7 @@
 <label for="lg">Logo (tampil di beranda dan piagam; boleh beberapa)</label><input id="lg" type="file" accept="image/*" multiple><div class="row" id="lgp" style="margin:.5rem 0"></div>
 <h3 class="serif" style="margin:1.2rem 0 .2rem">Jadwal pendaftaran &amp; tautan</h3>
 <div class="g2"><div><label for="rs">Pendaftaran dibuka (WIB)</label><input id="rs" type="datetime-local"></div><div><label for="re">Pendaftaran ditutup (WIB)</label><input id="re" type="datetime-local"></div>
-<div><label for="dl">Link folder Google Drive untuk unggah PDF rapor &amp; NISN</label><input id="dl" maxlength="300" placeholder="https://drive.google.com/drive/folders/..."></div>
-<div><label for="wg">Link grup WhatsApp peserta</label><input id="wg" maxlength="300" placeholder="https://chat.whatsapp.com/..."></div></div>
+<div><label for="dl">Link folder Google Drive untuk unggah PDF rapor &amp; NISN</label><input id="dl" maxlength="300" placeholder="https://drive.google.com/drive/folders/..."></div></div>
 <p class="mut">Di luar jadwal, formulir pendaftaran tidak dapat diakses, tetapi juknis dan tata tertib tetap tampil.</p>
 <h3 class="serif" style="margin:1.2rem 0 .2rem">Data peserta</h3>
 <div class="g2"><div><label for="sg">Pilihan kelas (mis. 1-5 atau 1,2,3)</label><input id="sg" maxlength="60"></div><div></div>
@@ -119,6 +120,7 @@ async function load() {
   try { D = await api('admin/data'); } catch { return show(false); }
   show(true); const S = D.settings, E = D.entries, C = D.competitions, cn = Object.fromEntries(C.map(c => [c.id, c]));
   $('#rc').textContent = E.length;
+  { const pv = $('#pdfs').value; $('#pdfs').innerHTML = '<option value="">Semua sekolah</option>' + D.schools.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join(''); $('#pdfs').value = pv; }
   $('#rows').innerHTML = E.map(e => `<tr><td>${esc(e.school)}</td><td>${esc(e.competition)}</td><td>${(e.mdetail || []).map(m => `${esc(m.name)}<div class="mut">NISN ${esc(m.nisn)} · Kls ${esc(m.grade)} ${lk(m.rl, m.hr, m.id, 'raport', 'rapor')} ${lk(m.nl, m.hn, m.id, 'nisn', 'ss-NISN')}</div>`).join('') || e.members.map(esc).join('<br>')}</td><td>${esc(e.coach)}<div class="mut">${esc(e.phone)}</div></td><td>${e.number ?? ''}</td>
     <td><button class="sm bad" data-de="${e.id}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="6" class="mut">Belum ada pendaftar.</td></tr>';
   $('#crows').innerHTML = C.map(c => `<tr><td>${esc(c.name)}${c.active ? '' : ' <span class="tag">tutup</span>'}</td><td>${typeLabel(c)}</td><td>${fmtDate(c.schedule) || '-'}</td>
@@ -129,7 +131,7 @@ async function load() {
   compOpts('#kc'); if (keep.k) $('#kc').value = keep.k; drawRank();
   const ct = cert(); CF.forEach(([k]) => $('#k_' + k).value = ct[k]);
   $('#s1').value = S.event_name; $('#s2').value = S.event_sub; $('#s3').value = S.event_date; $('#s4').value = S.event_place; $('#s5').value = S.contact;
-  $('#s6').checked = S.open === '1'; $('#s7').value = S.allow_overlap; $('#sg').value = S.grades || '1-6'; $('#sr').value = S.req_raport || '0'; $('#sx').value = S.req_nisnss || '0'; $('#rs').value = S.reg_start || ''; $('#re').value = S.reg_end || ''; $('#dl').value = S.drive_link || ''; $('#wg').value = S.wa_group || ''; LOGOS = JSON.parse(S.logos || '[]'); drawLogos(); drawJury(); drawPlans(); loadWa(); drawAdmin();
+  $('#s6').checked = S.open === '1'; $('#s7').value = S.allow_overlap; $('#sg').value = S.grades || '1-6'; $('#sr').value = S.req_raport || '0'; $('#sx').value = S.req_nisnss || '0'; $('#rs').value = S.reg_start || ''; $('#re').value = S.reg_end || ''; $('#dl').value = S.drive_link || ''; LOGOS = JSON.parse(S.logos || '[]'); drawLogos(); drawJury(); drawPlans(); loadWa(); drawAdmin();
 }
 function drawRank() {
   const id = +$('#kc').value;
@@ -178,7 +180,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => { if (e.target.dataset.rk) { await api('admin/entries/' + e.target.dataset.rk, 'PUT', { rank: e.target.value }); const en = D.entries.find(x => x.id == e.target.dataset.rk); en.rank = e.target.value; } });
 $('#ss').onclick = async () => {
   await api('admin/settings', 'PUT', { event_name: $('#s1').value, event_sub: $('#s2').value, event_date: $('#s3').value, event_place: $('#s4').value, contact: $('#s5').value,
-    open: $('#s6').checked ? '1' : '0', allow_overlap: $('#s7').value, reg_start: $('#rs').value, reg_end: $('#re').value, drive_link: $('#dl').value, wa_group: $('#wg').value, grades: $('#sg').value, req_raport: $('#sr').value, req_nisnss: $('#sx').value, logos: JSON.stringify(LOGOS), wa: waCollect() });
+    open: $('#s6').checked ? '1' : '0', allow_overlap: $('#s7').value, reg_start: $('#rs').value, reg_end: $('#re').value, drive_link: $('#dl').value, grades: $('#sg').value, req_raport: $('#sr').value, req_nisnss: $('#sx').value, logos: JSON.stringify(LOGOS), wa: waCollect() });
   $('#sm').textContent = 'Tersimpan.'; load();
 };
 $('#kf').onsubmit = async e => { e.preventDefault(); const o = {}; CF.forEach(([k]) => o[k] = $('#k_' + k).value);
@@ -330,6 +332,65 @@ $('#dopen').onclick = async () => { const on = D.settings.draw_open === '1';
   await api('admin/settings', 'PUT', { draw_open: on ? '0' : '1' }); load(); };
 $('#dreset').onclick = async () => { if (confirm('Hapus semua nomor undian pada cakupan ini?')) { try { await api('admin/draw/reset', 'POST', {}); load(); } catch (x) { alert(x.message); } } };
 $('#drec').onclick = async e => { const id = e.target.dataset.rn; if (id && confirm('Reset nomor sekolah ini agar dapat memutar ulang?')) { await api('admin/draw/reset', 'POST', { school_id: id }); load(); } };
+// ---- Ekspor PDF rekap peserta per sekolah ----
+const loadImg = u => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = u; });
+async function exportPdf() {
+  const lib = window.jspdf; if (!lib || !lib.jsPDF || !lib.jsPDF.API.autoTable) return alert('Pustaka PDF belum termuat. Periksa koneksi internet, lalu muat ulang halaman.');
+  const sid = +$('#pdfs').value, S = D.settings, ct = cert(), E = D.entries, schools = D.schools.filter(x => !sid || x.id === sid), withData = schools.filter(x => E.some(e => e.school_id === x.id));
+  if (!withData.length) return alert('Belum ada pendaftar untuk diekspor.');
+  const logos = (await Promise.all(JSON.parse(S.logos || '[]').slice(0, 3).map(loadImg))).filter(Boolean);
+  const doc = new lib.jsPDF({ unit: 'mm', format: 'a4' }), W = 210, M = 16, now = new Date().toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Jakarta' }) + ' WIB';
+  const allMode = D.draw.scope === 'all', noOf = id => { const i = D.draw.items.find(x => x.id === id); return i && i.number != null ? i.number : null; };
+  const kop = (judul, sub) => {
+    let lw = 0; logos.forEach(im => { const h = 16, w = h * im.width / im.height; doc.addImage(im.src, 'PNG', M + lw, 11, w, h); lw += w + 3; });
+    const mx = Math.max(lw, 0), tw = W - 2 * M - 2 * mx;
+    doc.setTextColor(20).setFont('helvetica', 'bold').setFontSize(13); const t = doc.splitTextToSize((S.event_name || '').toUpperCase(), tw); doc.text(t, W / 2, 16, { align: 'center' });
+    doc.setFont('helvetica', 'normal').setFontSize(9); let y = 16 + t.length * 5.2; if (S.event_sub) { doc.text(doc.splitTextToSize(S.event_sub, tw), W / 2, y, { align: 'center' }); y += 4.5; }
+    if (S.event_place) { doc.text(S.event_place, W / 2, y, { align: 'center' }); y += 4.5; }
+    y = Math.max(y, 31) + 1.5; doc.setLineWidth(.8).line(M, y, W - M, y); doc.setLineWidth(.2).line(M, y + 1.2, W - M, y + 1.2);
+    y += 8; doc.setFont('helvetica', 'bold').setFontSize(12).text(judul, W / 2, y, { align: 'center' });
+    if (sub) { y += 6; doc.setFontSize(11).text(sub, W / 2, y, { align: 'center' }); }
+    return y + 7;
+  };
+  const th = { fillColor: [11, 93, 59], textColor: 255, halign: 'center', valign: 'middle' }, base = { fontSize: 9.5, cellPadding: 2, lineColor: [110, 110, 110], lineWidth: .2, textColor: 20 };
+  let first = true;
+  if (!sid) {  // halaman ringkasan
+    let y = kop('REKAPITULASI PESERTA PER SEKOLAH'), tc = 0, tp = 0;
+    const body = D.schools.map((x, i) => { const es = E.filter(e => e.school_id === x.id), p = es.reduce((a, e) => a + e.members.length, 0); tc += es.length; tp += p;
+      const r = [i + 1, x.name, es.length, p]; if (allMode) r.push(noOf(x.id) ?? '-'); return r; });
+    const foot = [[{ content: 'Jumlah', colSpan: 2, styles: { halign: 'right' } }, tc, tp, ...(allMode ? [''] : [])]];
+    doc.autoTable({ startY: y, head: [['No', 'Nama Sekolah', 'Jumlah Cabang', 'Jumlah Peserta', ...(allMode ? ['No. Undian'] : [])]], body, foot, theme: 'grid', styles: base, headStyles: th, footStyles: { fillColor: [230, 244, 236], textColor: 20, fontStyle: 'bold', halign: 'center' },
+      columnStyles: { 0: { cellWidth: 10, halign: 'center' }, 2: { halign: 'center', cellWidth: 30 }, 3: { halign: 'center', cellWidth: 30 }, 4: { halign: 'center', cellWidth: 24 } }, margin: { left: M, right: M } });
+    first = false;
+  }
+  withData.forEach(s => {
+    if (!first) doc.addPage(); first = false;
+    const es = E.filter(e => e.school_id === s.id).sort((a, b) => a.competition_id - b.competition_id), coaches = [...new Set(es.map(e => e.coach + (e.phone ? ' (' + e.phone + ')' : '')))];
+    let y = kop('REKAPITULASI DATA PESERTA', null);
+    const info = [['Nama Sekolah', s.name], ['Pembimbing', coaches.join(', ')], ['Jumlah Cabang Lomba', String(es.length)], ['Jumlah Peserta', String(es.reduce((a, e) => a + e.members.length, 0))]];
+    if (allMode && noOf(s.id) != null) info.push(['Nomor Undian', String(noOf(s.id))]);
+    doc.setFontSize(10.5); info.forEach(([k, v]) => { doc.setFont('helvetica', 'bold').text(k, M, y); const l = doc.splitTextToSize(': ' + v, W - 2 * M - 48); doc.setFont('helvetica', 'normal').text(l, M + 48, y); y += 5.6 * l.length; });
+    const body = []; es.forEach((e, n) => {
+      const md = e.mdetail && e.mdetail.length ? e.mdetail : e.members.map(m => ({ name: m, nisn: '', grade: '' }));
+      md.forEach((m, j) => {
+        const r = []; if (j === 0) r.push({ content: String(n + 1), rowSpan: md.length, styles: { halign: 'center', valign: 'middle' } }, { content: e.competition + '\n(' + e.type + (e.finalist ? ', Finalis' : '') + ')', rowSpan: md.length, styles: { valign: 'middle' } });
+        r.push(m.name, m.nisn || '-', m.grade || '-'); if (j === 0) r.push({ content: e.number != null ? String(e.number) : '-', rowSpan: md.length, styles: { halign: 'center', valign: 'middle', fontStyle: 'bold' } });
+        body.push(r);
+      });
+    });
+    doc.autoTable({ startY: y + 2, head: [['No', 'Cabang Lomba', 'Nama Peserta', 'NISN', 'Kelas', 'No. Peserta']], body, theme: 'grid', styles: base, headStyles: th,
+      columnStyles: { 0: { cellWidth: 10 }, 1: { cellWidth: 50 }, 3: { halign: 'center', cellWidth: 29 }, 4: { halign: 'center', cellWidth: 14 }, 5: { halign: 'center', cellWidth: 22 } }, margin: { left: M, right: M, bottom: 18 } });
+    let fy = doc.lastAutoTable.finalY + 10; if (fy > 232) { doc.addPage(); fy = 25; }
+    const rx = W - M - 62; doc.setFont('helvetica', 'normal').setFontSize(10.5);
+    doc.text(ct.date || '', rx, fy); doc.text('Pembimbing,', M, fy + 5.5); const lt = doc.splitTextToSize(ct.t2 || '', 62); doc.text(lt, rx, fy + 5.5);
+    const sy = fy + 5.5 + Math.max(lt.length, 1) * 5 + 20;
+    doc.setFont('helvetica', 'bold').text('( ' + (es[0].coach || '') + ' )', M, sy); doc.text(ct.n2 || '', rx, sy); doc.setFont('helvetica', 'normal').setFontSize(9.5); doc.text(ct.p2 || '', rx, sy + 5);
+  });
+  const N = doc.getNumberOfPages();
+  for (let i = 1; i <= N; i++) { doc.setPage(i); doc.setFont('helvetica', 'italic').setFontSize(8).setTextColor(110); doc.text('Dicetak dari sistem pendaftaran · ' + now, M, 289); doc.text(`Halaman ${i} dari ${N}`, W - M, 289, { align: 'right' }); }
+  doc.save(sid ? 'Rekap-' + schools[0].name.replace(/[^\w]+/g, '_') + '.pdf' : 'Rekap-Peserta-Semua-Sekolah.pdf');
+}
+$('#pdfb').onclick = async () => { $('#pdfb').disabled = true; try { await exportPdf(); } catch (x) { alert('Gagal membuat PDF: ' + x.message); } $('#pdfb').disabled = false; };
 load();
 </script>
 </body></html>
