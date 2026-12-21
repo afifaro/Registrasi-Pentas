@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS competitions (
   type TEXT DEFAULT 'Individu', description TEXT DEFAULT '',
   team_min INTEGER DEFAULT 1, team_max INTEGER DEFAULT 1,
   schedule TEXT DEFAULT '', active INTEGER DEFAULT 1, criteria TEXT DEFAULT '[]',
-  stages INTEGER DEFAULT 1, finalists INTEGER DEFAULT 0, cur_stage INTEGER DEFAULT 1, juknis TEXT DEFAULT '', wa_group TEXT DEFAULT '');
+  stages INTEGER DEFAULT 1, finalists INTEGER DEFAULT 0, cur_stage INTEGER DEFAULT 1, juknis TEXT DEFAULT '', wa_group TEXT DEFAULT '', rooms INTEGER DEFAULT 1, fin_mode TEXT DEFAULT 'overall');
 INSERT INTO competitions (name,type,team_min,team_max,schedule) VALUES
  ('Musabaqah Tilawatil Qur''an Putra','Individu',1,1,'2026-05-18T08:00'),
  ('Musabaqah Tilawatil Qur''an Putri','Individu',1,1,'2026-05-18T09:00'),
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS entries (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
   competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
-  coach TEXT NOT NULL, phone TEXT DEFAULT '', number INTEGER, rank TEXT DEFAULT '', finalist INTEGER DEFAULT 0,
+  coach TEXT NOT NULL, phone TEXT DEFAULT '', number INTEGER, rank TEXT DEFAULT '', finalist INTEGER DEFAULT 0, room INTEGER DEFAULT 0,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (school_id, competition_id));
 CREATE TABLE IF NOT EXISTS members (
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS members (
 CREATE TABLE IF NOT EXISTS judges (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
-  name TEXT NOT NULL, username TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, pass TEXT NOT NULL, finished INTEGER DEFAULT 0, finished2 INTEGER DEFAULT 0);
+  name TEXT NOT NULL, username TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, pass TEXT NOT NULL, finished INTEGER DEFAULT 0, finished2 INTEGER DEFAULT 0, room INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS scores (
   judge_id INTEGER NOT NULL REFERENCES judges(id) ON DELETE CASCADE,
   entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
