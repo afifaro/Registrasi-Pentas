@@ -4,6 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Penilaian Juri</title><meta name="robots" content="noindex"><link rel="stylesheet" href="style.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
 <style>input.sc{width:5.5rem;padding:.35rem}td.tot{font-weight:700;color:var(--g)}</style>
 </head>
 <body>
@@ -19,7 +21,8 @@
   <div class="card"><div class="row sp"><div><strong id="cn"></strong> <span class="tag" id="ct"></span><div class="mut" id="jn"></div></div>
     <div class="row" id="tools"><button id="tpl" class="ghost sm">Unduh template Excel</button>
       <label class="btn ghost sm" style="margin:0;border:1px solid var(--line)">Unggah rekap nilai<input id="up" type="file" accept=".xlsx,.xls,.csv" class="hide"></label></div></div>
-    <p class="mut" id="hint"></p></div>
+    <p class="mut" id="hint"></p>
+    <div class="row"><button id="hadir" class="ghost sm">📋 Daftar hadir peserta (PDF)</button><span class="mut" id="hadirnote"></span></div></div>
   <div class="card scroll"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
   <p id="msg" role="alert"></p>
   <div class="row" id="acts"><button id="save">Simpan nilai</button><button id="fin" class="ghost">Selesai menilai &amp; kunci</button></div>
@@ -33,7 +36,8 @@ const say = (t, ok) => { $('#msg').className = ok ? 'ok' : 'err'; $('#msg').text
 async function load() {
   try { J = await api('judge/data'); } catch { return show(false); }
   show(true); CR = J.competition.criteria; const lock = !J.started || J.judge.finished;
-  $('#ev').textContent = J.event; $('#cn').textContent = J.competition.name; $('#ct').textContent = J.competition.type + (J.competition.stages === 2 ? (J.competition.stage === 2 ? ' · Babak Final' : ' · Babak Penyisihan') : ''); $('#jn').textContent = 'Juri: ' + J.judge.name;
+  $('#ev').textContent = J.event; $('#cn').textContent = J.competition.name; $('#ct').textContent = J.competition.type + (J.competition.stages === 2 ? (J.competition.stage === 2 ? ' · Babak Final' : ' · Babak Penyisihan') : ''); $('#jn').textContent = 'Juri: ' + J.judge.name + (J.judge.room && J.competition.stage !== 2 ? ' · Ruang ' + J.judge.room : '');
+  const hok = ['closed', 'ended'].includes(J.reg_status); $('#hadir').disabled = !hok; $('#hadirnote').textContent = hok ? '' : 'Tersedia setelah pendaftaran ditutup oleh panitia.';
   $('#hint').textContent = CR.length ? 'Isi nilai tiap kriteria sesuai batas minimum–maksimum yang tertera pada judul kolom. Nilai bisa diketik manual atau diunggah dari template Excel/CSV, lalu periksa dan klik Simpan.' : 'Kriteria penilaian cabang ini belum diatur oleh admin.';
   const b = $('#banner'); b.classList.toggle('hide', !lock);
   b.innerHTML = J.judge.finished ? '<b class="ok">Penilaian Anda sudah diselesaikan dan dikunci.</b> Hubungi admin bila perlu mengubah nilai.'
@@ -82,6 +86,16 @@ $('#up').onchange = async e => {
     });
     say(`${ok} peserta terisi dari file.${miss.length ? ' Sekolah tidak dikenali: ' + miss.join(', ') + '.' : ''} Periksa lalu klik "Simpan nilai".`, !miss.length);
   } catch (x) { say('File tidak dapat dibaca. Gunakan template yang diunduh dari halaman ini.'); }
+};
+$('#hadir').onclick = () => {
+  if (!['closed', 'ended'].includes(J.reg_status)) return alert('Daftar hadir dapat diunduh setelah pendaftaran ditutup oleh panitia.');
+  const rm = J.competition.rooms > 1, rows = []; let n = 0;
+  [...J.attendance].sort((a, b) => (a.room || 0) - (b.room || 0) || (a.number ?? 1e9) - (b.number ?? 1e9) || a.school.localeCompare(b.school))
+    .forEach(a => a.members.forEach(m => rows.push([++n, a.number ?? '-', a.school, m, ...(rm ? [a.room || '-'] : []), ''])));
+  if (!rows.length) return alert('Belum ada peserta pada cabang ini.');
+  hadirPDF({ ev: J.ev, who: J.competition.name.toUpperCase(), info: [['Juri', J.judge.name]], head: ['No Urut', 'No. Peserta', 'Sekolah', 'Nama Peserta', ...(rm ? ['Ruang'] : []), 'Tanda Tangan'], rows,
+    cols: rm ? { 0: { cellWidth: 15, halign: 'center' }, 1: { cellWidth: 19, halign: 'center' }, 4: { cellWidth: 15, halign: 'center' }, 5: { cellWidth: 38 } } : { 0: { cellWidth: 16, halign: 'center' }, 1: { cellWidth: 20, halign: 'center' }, 4: { cellWidth: 44 } },
+    signL: 'Juri,', signName: J.judge.name, file: 'Daftar-Hadir-' + J.competition.name.replace(/[^\w]+/g, '_') + '.pdf' });
 };
 $('#login').onsubmit = async e => { e.preventDefault(); try { await api('judge/login', 'POST', { username: $('#un').value, password: $('#pw').value }); $('#pw').value = ''; load(); } catch (x) { $('#lm').textContent = x.message; } };
 $('#out').onclick = async () => { await api('judge/logout', 'POST'); show(false); };

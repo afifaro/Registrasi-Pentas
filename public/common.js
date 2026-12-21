@@ -49,3 +49,30 @@ function imgToData(f, max = 1100, q = 0.6) {
     im.onerror = () => rej(new Error('File gambar tidak dapat dibaca.')); im.src = URL.createObjectURL(f);
   });
 }
+
+// PDF Daftar Hadir (dipakai sekolah dan juri). o: {ev:{name,date,place,logos}, who, info:[[k,v]], head, rows, cols, signL, signName, file}
+async function hadirPDF(o) {
+  const lib = window.jspdf; if (!lib || !lib.jsPDF) return alert('Pustaka PDF belum termuat. Periksa koneksi internet lalu muat ulang halaman.');
+  const doc = new lib.jsPDF({ unit: 'mm', format: 'a4' }); if (!doc.autoTable && !window.autoTable) return alert('Pustaka tabel PDF belum termuat. Muat ulang halaman.');
+  const run = x => doc.autoTable ? doc.autoTable(x) : window.autoTable(doc, x), W = 210, M = 15, ev = o.ev || {};
+  let lg = []; try { lg = JSON.parse(ev.logos || '[]'); } catch {}
+  const imgs = (await Promise.all(lg.slice(0, 4).map(u => new Promise(r => { const i = new Image(); i.onload = () => r({ u, w: i.width, h: i.height }); i.onerror = () => r(null); i.src = u; })))).filter(Boolean);
+  let y = 12;
+  if (imgs.length) { const h = 16, ws = imgs.map(i => Math.min(28, i.w * h / i.h)); let x = (W - ws.reduce((a, b) => a + b, 0) - 3 * (ws.length - 1)) / 2; imgs.forEach((i, k) => { try { doc.addImage(i.u, 'PNG', x, y, ws[k], h); } catch {} x += ws[k] + 3; }); y += 21; }
+  doc.setLineWidth(.8).line(M, y, W - M, y); doc.setLineWidth(.2).line(M, y + 1.2, W - M, y + 1.2); y += 9;
+  doc.setTextColor(20).setFont('helvetica', 'bold').setFontSize(13);
+  const t1 = doc.splitTextToSize('DAFTAR HADIR PESERTA ' + o.who, W - 2 * M); doc.text(t1, W / 2, y, { align: 'center' }); y += 6 * t1.length;
+  const t2 = doc.splitTextToSize(String(ev.name || '').toUpperCase(), W - 2 * M); doc.text(t2, W / 2, y, { align: 'center' }); y += 6 * t2.length + 2;
+  const tgl = ev.date ? new Date(ts(ev.date)).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }) : '';
+  doc.setFontSize(10);
+  [['Hari/Tanggal', tgl], ['Tempat', ev.place], ...(o.info || [])].filter(a => a[1]).forEach(([k, v]) => { doc.setFont('helvetica', 'bold').text(k, M, y); doc.setFont('helvetica', 'normal'); const l = doc.splitTextToSize(': ' + v, W - 2 * M - 32); doc.text(l, M + 32, y); y += 5.2 * l.length; });
+  run({ startY: y + 2, margin: { left: M, right: M, bottom: 18 }, theme: 'grid', head: [o.head], body: o.rows,
+    styles: { font: 'helvetica', fontSize: 10, cellPadding: 2, minCellHeight: 11, valign: 'middle', lineColor: [90, 90, 90], lineWidth: .25, textColor: 20 },
+    headStyles: { fillColor: [11, 93, 59], textColor: 255, halign: 'center', minCellHeight: 9 }, columnStyles: o.cols || {} });
+  let fy = doc.lastAutoTable.finalY + 10; if (fy > 232) { doc.addPage(); fy = 25; }
+  const rx = W - M - 60, tl = (ev.place ? ev.place + ', ' : '') + (ev.date ? new Date(ts(ev.date)).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }) : '');
+  doc.setFont('helvetica', 'normal').setFontSize(10.5); doc.text(tl, rx, fy); doc.text(o.signL || 'Pembimbing,', M, fy + 5.5); doc.text('Panitia Penyelenggara,', rx, fy + 5.5);
+  doc.setFont('helvetica', 'bold'); doc.text('( ' + (o.signName || '') + ' )', M, fy + 28); doc.text('(......................................)', rx, fy + 28);
+  const N = doc.getNumberOfPages(); for (let i = 1; i <= N; i++) { doc.setPage(i); doc.setFont('helvetica', 'italic').setFontSize(8).setTextColor(110); doc.text(String(ev.name || ''), M, 289); doc.text(`Halaman ${i} dari ${N}`, W - M, 289, { align: 'right' }); }
+  doc.save(o.file || 'Daftar-Hadir.pdf');
+}

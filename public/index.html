@@ -5,6 +5,7 @@
 <meta name="theme-color" content="#0b5d3b">
 <title>Pendaftaran Lomba</title><link rel="stylesheet" href="style.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#cabang">Lewati ke konten</a>
@@ -38,7 +39,7 @@
   <section id="peserta"><h2>Peserta yang sudah mendaftar</h2>
     <div class="card"><div class="row"><select id="pf" style="max-width:340px"></select><span class="mut" id="pc"></span></div>
     <table class="rt"><thead><tr><th>Sekolah</th><th>Cabang</th><th>Peserta</th><th>No.</th></tr></thead><tbody id="prow"></tbody></table></div>
-    <h3 class="serif">Status per sekolah</h3><div class="grid" id="sgrid"></div>
+    <h3 class="serif">Status per sekolah</h3><p id="hadirnote" class="mut"></p><div class="grid" id="sgrid"></div>
   </section>
 
   <section id="undian"><h2>Undian nomor peserta</h2><div class="card">
@@ -174,15 +175,27 @@ function proof(sid) {
 function drawPeserta() {
   const f = +$('#pf').value, list = D.entries.filter(e => !f || e.competition_id === f);
   $('#pc').textContent = list.length + ' entri';
-  $('#prow').innerHTML = list.map(e => `<tr><td data-l="Sekolah">${esc(e.school)}</td><td data-l="Cabang">${esc(e.competition)}${e.finalist ? ' <span class="tag gold">Finalis</span>' : ''}</td>
+  $('#prow').innerHTML = list.map(e => `<tr><td data-l="Sekolah">${esc(e.school)}</td><td data-l="Cabang">${esc(e.competition)}${e.room ? ` <span class="tag">Ruang ${e.room}</span>` : ''}${e.finalist ? ' <span class="tag gold">Finalis</span>' : ''}</td>
     <td data-l="Peserta">${e.members.map((n, i) => esc(n) + (e.mgrades && e.mgrades[i] ? ` <span class="mut">(Kelas ${esc(e.mgrades[i])})</span>` : '')).join('<br>')}</td><td data-l="No.">${e.number ?? ''}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">Belum ada peserta.</td></tr>';
 }
 $('#pf').onchange = drawPeserta;
+const hadirOk = () => ['closed', 'ended'].includes(D.reg.status);
+function hadir(sid) {
+  if (!hadirOk()) return alert('Daftar hadir dapat diunduh setelah pendaftaran ditutup oleh panitia.');
+  const sc = D.schools.find(x => x.id === sid), es = D.entries.filter(e => e.school_id === sid).sort((a, b) => a.competition_id - b.competition_id), rows = []; let n = 0;
+  es.forEach(e => e.members.forEach(m => rows.push([++n, e.competition, m, ''])));
+  if (!rows.length) return alert('Sekolah ini belum memiliki peserta.');
+  const S = D.settings;
+  hadirPDF({ ev: { name: S.event_name, date: S.event_date, place: S.event_place, logos: S.logos }, who: sc.name.toUpperCase(), head: ['No Urut', 'Cabang Lomba', 'Nama Peserta', 'Tanda Tangan'], rows,
+    cols: { 0: { cellWidth: 18, halign: 'center' }, 1: { cellWidth: 56 }, 3: { cellWidth: 48 } }, signL: 'Pembimbing,', signName: [...new Set(es.map(e => e.coach))].join(', '), file: 'Daftar-Hadir-' + sc.name.replace(/[^\w]+/g, '_') + '.pdf' });
+}
 function drawSchools() {
+  $('#hadirnote').textContent = hadirOk() ? 'Daftar hadir tiap sekolah dapat diunduh, dicetak, dan diisi pada hari pelaksanaan.' : 'Daftar hadir dapat diunduh setelah pendaftaran ditutup oleh panitia.';
   $('#sgrid').innerHTML = D.schools.map(s => {
     const n = D.entries.filter(e => e.school_id === s.id).length;
     return `<div class="card cc" style="margin:0"><strong>${esc(s.name)}</strong><div class="bar"><i style="width:${D.competitions.length ? n / D.competitions.length * 100 : 0}%"></i></div>
-      <div class="row sp"><span class="mut">${n} dari ${D.competitions.length} cabang</span>${n ? `<button class="ghost sm" onclick="proof(${s.id})">Unduh bukti</button>` : '<span class="mut">belum mendaftar</span>'}</div></div>`;
+      <div class="row sp"><span class="mut">${n} dari ${D.competitions.length} cabang</span>${n ? '' : '<span class="mut">belum mendaftar</span>'}</div>
+      ${n ? `<div class="row" style="margin-top:.6rem"><button class="ghost sm" onclick="proof(${s.id})">Unduh bukti</button><button class="sm" onclick="hadir(${s.id})" ${hadirOk() ? '' : 'disabled title="Tersedia setelah pendaftaran ditutup"'}>📋 Daftar hadir</button></div>` : ''}</div>`;
   }).join('');
 }
 function drawNomor() {
