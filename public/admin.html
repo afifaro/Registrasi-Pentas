@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Panel Admin</title><meta name="robots" content="noindex"><link rel="stylesheet" href="style.css">
+<style>.tplgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.8rem;margin-bottom:1rem}.tplc{border:2px solid var(--line);border-radius:12px;padding:.45rem;background:#fff;cursor:pointer;text-align:center;font-size:.85rem;font-weight:600;color:var(--g)}
+.tplc.on{border-color:var(--gold);box-shadow:0 0 0 3px rgba(224,168,46,.3)}.tplv{width:100%;aspect-ratio:210/297;overflow:hidden;position:relative;border-radius:6px;background:#eee;margin-bottom:.35rem;border:1px solid var(--line)}
+.tplv iframe{position:absolute;left:0;top:0;width:794px;height:1123px;border:0;transform-origin:0 0;pointer-events:none}</style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
 </head>
@@ -77,6 +80,24 @@
 <p id="kstat" class="mut"></p><div class="row"><label class="row">Juara <input id="rj" type="number" min="0" max="10" value="6" style="width:5rem"></label><label class="row">Harapan <input id="rh" type="number" min="0" max="10" value="0" style="width:5rem"></label><button id="rauto" class="ghost">Tetapkan peringkat otomatis dari nilai</button></div>
 <p class="mut">Tentukan peringkat tiap peserta (bisa diubah manual). Piagam hanya dicetak untuk yang peringkatnya sudah diisi (satu lembar per peserta).</p>
 <div class="scroll"><table><thead><tr><th>Sekolah</th><th>Peserta</th><th>Peringkat</th></tr></thead><tbody id="krows"></tbody></table></div></div>
+<div class="card"><h2>Template piagam</h2>
+<p class="mut" style="margin-top:0">Pilih salah satu dari 5 desain bawaan, atau gunakan desain sendiri dengan mengunggah latar sesuai panduan.</p>
+<div class="tplgrid" id="tplgrid"></div>
+<div id="customBox" class="hide">
+<div class="notice"><b>Format berkas latar piagam kustom</b>
+<ul style="margin:.4rem 0 .6rem 1.1rem;padding:0">
+<li>Jenis berkas <b>PNG atau JPG</b>, ukuran halaman <b>A4 potret</b> (rasio lebar : tinggi = 1 : 1,414).</li>
+<li>Resolusi minimal <b>1240 × 1754 px</b>, disarankan <b>2480 × 3508 px</b> (300 dpi). Maksimal 12 MB; sistem mengompres otomatis.</li>
+<li>Unggah <b>latar saja</b>: jangan menulis nama, peringkat, dan sebagainya. Teks diisi otomatis pada zona tetap.</li>
+<li>Biarkan area zona teks tetap polos atau terang agar tulisan terbaca. Unduh <b>panduan zona</b> sebagai acuan layer di Canva, Photoshop, dan sejenisnya.</li>
+<li>Jika latar sudah memuat tulisan “SERTIFIKAT”, matikan opsi judul di bawah.</li></ul>
+<button id="gdl" type="button" class="btn gold sm">Unduh panduan zona (PNG)</button></div>
+<div class="g2"><div><label for="cbg">Unggah latar piagam (PNG/JPG)</label><input id="cbg" type="file" accept="image/png,image/jpeg"></div>
+<div><label for="ccol">Warna teks</label><input id="ccol" type="color" value="#111111" style="padding:.2rem"></div></div>
+<label class="row"><input id="chead" type="checkbox" style="width:auto"> Tampilkan judul “SERTIFIKAT”</label>
+<label class="row"><input id="clogo" type="checkbox" style="width:auto"> Tampilkan logo dari Pengaturan</label>
+<div id="cbgpv" class="mut" style="margin:.5rem 0"></div></div>
+<div class="row"><button id="tplsave" type="button">Simpan pilihan template</button><button id="tplprint" type="button" class="ghost">Cetak contoh piagam</button><span id="tplm" class="ok"></span></div></div>
 <form id="kf" class="card"><h2>Isi dan tanda tangan piagam</h2><div id="kfields"></div><p></p><button>Simpan template piagam</button> <span id="km" class="ok"></span></form></section>
 
 <section id="t-set" class="card hide"><h2>Pengaturan acara</h2>
@@ -133,6 +154,7 @@ async function load() {
   $('#srows').innerHTML = D.schools.map(s => `<tr><td>${esc(s.name)}</td><td>${E.filter(e => e.school_id === s.id).length}</td><td class="row"><button class="sm ghost" data-rs="${s.id}">Ubah nama</button><button class="sm bad" data-ds="${s.id}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="3" class="mut">Belum ada sekolah. Tambahkan di atas.</td></tr>';
   compOpts('#kc'); if (keep.k) $('#kc').value = keep.k; drawRank();
   const ct = cert(); CF.forEach(([k]) => $('#k_' + k).value = ct[k]);
+  CT = { tpl: TPLS[ct.tpl] ? ct.tpl : 'klasik', color: ct.color || '#111111', head: ct.head !== '0', logo: ct.logo !== '0' }; drawTpl();
   $('#s1').value = S.event_name; $('#s2').value = S.event_sub; $('#s3').value = S.event_date; $('#s4').value = S.event_place; $('#s5').value = S.contact;
   $('#s6').checked = S.open === '1'; $('#s7').value = S.allow_overlap; $('#sg').value = S.grades || '1-6'; $('#sr').value = S.req_raport || '0'; $('#sx').value = S.req_nisnss || '0'; $('#rs').value = S.reg_start || ''; $('#re').value = S.reg_end || ''; $('#dl').value = S.drive_link || ''; LOGOS = JSON.parse(S.logos || '[]'); drawLogos(); drawJury(); drawPlans(); loadWa(); drawAdmin();
 }
@@ -186,7 +208,7 @@ $('#ss').onclick = async () => {
     open: $('#s6').checked ? '1' : '0', allow_overlap: $('#s7').value, reg_start: $('#rs').value, reg_end: $('#re').value, drive_link: $('#dl').value, grades: $('#sg').value, req_raport: $('#sr').value, req_nisnss: $('#sx').value, logos: JSON.stringify(LOGOS), wa: waCollect() });
   $('#sm').textContent = 'Tersimpan.'; load();
 };
-$('#kf').onsubmit = async e => { e.preventDefault(); const o = {}; CF.forEach(([k]) => o[k] = $('#k_' + k).value);
+$('#kf').onsubmit = async e => { e.preventDefault(); const o = collectCert();
   await api('admin/settings', 'PUT', { cert: JSON.stringify(o) }); $('#km').textContent = 'Tersimpan.'; load(); };
 $('#csv').onclick = () => {
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', rows = [['Sekolah', 'Cabang', 'Jenis', 'Peserta', 'Pembimbing', 'HP', 'No. peserta', 'Peringkat']];
@@ -194,29 +216,108 @@ $('#csv').onclick = () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv' })); a.download = 'pendaftar.csv'; a.click();
 };
 
+// ---- Template piagam ----
+const ZN = { logo: [16, 16], head: [35, 17], no: [53, 6], org: [63, 21], name: [90, 13], school: [104, 10], sbg: [117, 6], rank: [125, 13], comp: [139, 11], ev: [156, 30], date: [190, 7], sign: [202, 55] };
+const TPLS = { klasik: 'Klasik Hijau', elegan: 'Emas Elegan', modern: 'Modern Biru', islami: 'Islami', ceria: 'Ceria', custom: 'Kustom (unggah sendiri)' };
+const SAMPLE = { name: 'MUHAMAD RIDO', school: 'SDN CILULU 02', rank: 'JUARA 2', comp: "MUSABAQAH TILAWATIL QUR'AN PUTRA", no: '021/CONTOH/2026' };
+let CT = { tpl: 'klasik', color: '#111111', head: true, logo: true }, tplKey = '';
+const zs = k => `top:${ZN[k][0]}mm;height:${ZN[k][1]}mm`;
+function certCss() {
+  const rb = 'linear-gradient(90deg,#ef5350,#ffa726,#ffee58,#66bb6a,#42a5f5,#ab47bc)', ck = 'repeating-conic-gradient(#0b5d3b 0 25%,#e0a82e 0 50%) 0 0/6.4mm 6.4mm';
+  return `@page{size:A4;margin:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}body{margin:0;background:#888}
+.p{--tx:#111;--ac:#0b6b3a;width:210mm;height:297mm;margin:0 auto 8mm;position:relative;overflow:hidden;page-break-after:always;color:var(--tx);font-family:Georgia,'Times New Roman',serif;background:#fff}
+.d1,.d2,.d3,.d4{position:absolute;pointer-events:none}
+.z{position:absolute;left:20mm;right:20mm;display:flex;align-items:center;justify-content:center;text-align:center;overflow:hidden;line-height:1.35}
+.lg img{height:15mm;margin:0 3mm}.h{font:900 40pt/1 'Trebuchet MS',Arial,sans-serif;letter-spacing:1px;color:var(--ac)}.no{font-size:11pt}.org{line-height:1.55}
+.nm{font:700 26pt Arial,sans-serif}.sc{font:700 20pt Arial,sans-serif}.sb{font-size:12pt}.rk{font:700 24pt Arial,sans-serif;color:var(--ac)}.cp{font:700 21pt Arial,sans-serif}.ev{font-size:12pt;line-height:1.7}.dt{font-size:12pt}
+.sg{overflow:visible;align-items:flex-start;justify-content:space-between;font-size:12pt;line-height:1.3}.sg>div{width:46%;display:flex;flex-direction:column;align-items:center}.tt{min-height:14mm}.gap{height:20mm}
+@media print{body{background:none}.p{margin:0}}
+.t-klasik{background:linear-gradient(#fff,#f3fbf0)}.t-klasik .d1{top:-70mm;left:-70mm;width:140mm;height:140mm;border-radius:50%;background:linear-gradient(135deg,#0b6b3a,#9be08a)}
+.t-klasik .d2{bottom:-70mm;right:-70mm;width:140mm;height:140mm;border-radius:50%;background:linear-gradient(315deg,#0b6b3a,#9be08a)}
+.t-elegan{background:#fffaf0;--tx:#3a2a10;--ac:#8a6d1d}.t-elegan .d1{inset:7mm;border:1.4mm solid #c9a227}.t-elegan .d2{inset:10.5mm;border:.35mm solid #c9a227}
+.t-elegan .d3{inset:7mm;background:radial-gradient(circle at 0 0,#c9a227 0 7mm,transparent 7.3mm),radial-gradient(circle at 100% 0,#c9a227 0 7mm,transparent 7.3mm),radial-gradient(circle at 0 100%,#c9a227 0 7mm,transparent 7.3mm),radial-gradient(circle at 100% 100%,#c9a227 0 7mm,transparent 7.3mm)}
+.t-elegan .h{letter-spacing:3mm;font-family:Georgia,serif}.t-elegan .nm{font-family:Georgia,serif;font-style:italic;color:#5a3d00}.t-elegan .sc,.t-elegan .cp,.t-elegan .rk{font-family:Georgia,serif}
+.t-modern{background:#fff;--tx:#1b2a41;--ac:#0d47a1;font-family:'Segoe UI',Arial,sans-serif}.t-modern .d1{top:0;left:0;width:75mm;height:75mm;background:#0d47a1;clip-path:polygon(0 0,100% 0,0 100%);z-index:1}
+.t-modern .d2{top:0;left:0;width:100mm;height:100mm;background:#64b5f6;opacity:.45;clip-path:polygon(0 0,100% 0,0 100%)}
+.t-modern .d3{bottom:0;right:0;width:75mm;height:75mm;background:#0d47a1;clip-path:polygon(100% 0,100% 100%,0 100%);z-index:1}.t-modern .d4{bottom:0;right:0;width:100mm;height:100mm;background:#64b5f6;opacity:.45;clip-path:polygon(100% 0,100% 100%,0 100%)}
+.t-modern .h{letter-spacing:4mm;font-family:'Segoe UI',Arial,sans-serif;font-weight:800}.t-modern .nm{font-family:'Segoe UI',Arial,sans-serif;color:#0d47a1;border-bottom:.6mm solid #64b5f6}.t-modern .rk{color:#1976d2}
+.t-islami{background:#f6fbf5;--tx:#0f2a1c;--ac:#0b5d3b}.t-islami .d1{inset:6mm;border:2.2mm solid #0b5d3b}.t-islami .d2{inset:10mm;border:.5mm solid #e0a82e}
+.t-islami .d3{left:12mm;right:12mm;top:11.5mm;height:3.2mm;background:${ck}}.t-islami .d4{left:12mm;right:12mm;bottom:11.5mm;height:3.2mm;background:${ck}}.t-islami .rk{color:#b07d00}.t-islami .nm{color:#0b5d3b}
+.t-ceria{background:#fffdf5;--tx:#2b2b5e;--ac:#e91e63;font-family:'Comic Sans MS','Trebuchet MS',Arial,sans-serif}.t-ceria .d1{top:0;left:0;right:0;height:9mm;background:${rb}}.t-ceria .d2{bottom:0;left:0;right:0;height:9mm;background:${rb}}
+.t-ceria .d3{inset:9mm 0;background:radial-gradient(circle at 6% 13%,#ffd54f 0 5mm,transparent 5.3mm),radial-gradient(circle at 94% 10%,#4fc3f7 0 4mm,transparent 4.3mm),radial-gradient(circle at 93% 90%,#f48fb1 0 6mm,transparent 6.3mm),radial-gradient(circle at 5% 91%,#a5d6a7 0 5mm,transparent 5.3mm),radial-gradient(circle at 9% 52%,#ce93d8 0 2mm,transparent 2.3mm),radial-gradient(circle at 92% 48%,#ffcc80 0 2.5mm,transparent 2.8mm)}
+.t-ceria .d4{inset:14mm;border:1mm dashed #ffb74d;border-radius:8mm}.t-ceria .h{letter-spacing:2px;font-family:'Comic Sans MS','Trebuchet MS',Arial,sans-serif}.t-ceria .nm{color:#3949ab;font-family:'Comic Sans MS','Trebuchet MS',Arial,sans-serif}.t-ceria .rk{color:#ef6c00}
+.t-custom{background-color:#fff;background-size:100% 100%;background-repeat:no-repeat}.t-custom .h,.t-custom .rk{color:var(--tx)}`;
+}
+function certPage(o) {
+  const nl = s => esc(s).replace(/\n/g, '<br>'), fit = (t, max) => Math.round(Math.max(12, Math.min(max, 709 / Math.max(t.length, 1))) * 10) / 10, c = o.c;
+  const st = o.tpl === 'custom' ? ` style="${o.bg ? `background-image:url(${o.bg});` : ''}--tx:${esc(o.color)}"` : '';
+  return `<div class="p t-${o.tpl}"${st}><div class="d1"></div><div class="d2"></div><div class="d3"></div><div class="d4"></div>
+  ${o.logo && o.logos.length ? `<div class="z lg" style="${zs('logo')}">${o.logos.map(u => `<img src="${u}">`).join('')}</div>` : ''}
+  ${o.head ? `<div class="z h" style="${zs('head')}">SERTIFIKAT</div>` : ''}
+  <div class="z no" style="${zs('no')}">Nomor: ${esc(o.no)}</div><div class="z org" style="${zs('org')};font-size:${c.org.length > 180 ? 11 : 12.5}pt">${nl(c.org)}</div>
+  <div class="z nm" style="${zs('name')};font-size:${fit(o.name, 26)}pt">${esc(o.name)}</div><div class="z sc" style="${zs('school')};font-size:${fit(o.school, 20)}pt">${esc(o.school)}</div>
+  <div class="z sb" style="${zs('sbg')}">sebagai</div><div class="z rk" style="${zs('rank')}">${esc(o.rank)}</div><div class="z cp" style="${zs('comp')};font-size:${fit(o.comp, 21)}pt">${esc(o.comp)}</div>
+  <div class="z ev" style="${zs('ev')}">${nl(c.ev)}</div><div class="z dt" style="${zs('date')}">${esc(c.date)}</div>
+  <div class="z sg" style="${zs('sign')}"><div><div class="tt">${nl(c.t1)}</div><div class="gap"></div><u><b>${esc(c.n1)}</b></u><div>${esc(c.p1)}</div></div><div><div class="tt">${nl(c.t2)}</div><div class="gap"></div><u><b>${esc(c.n2)}</b></u><div>${esc(c.p2)}</div></div></div></div>`;
+}
+function collectCert() { const o = {}; CF.forEach(([k]) => o[k] = $('#k_' + k).value); return { ...o, tpl: CT.tpl, color: CT.color, head: CT.head ? '1' : '0', logo: CT.logo ? '1' : '0' }; }
+function certBase() { const c = collectCert(); return { c, tpl: c.tpl, color: c.color, head: c.head !== '0', logo: c.logo !== '0', logos: JSON.parse(D.settings.logos || '[]'), bg: D.settings.cert_bg || '' }; }
+const certDoc = (pages, extra = '') => `<!doctype html><meta charset="utf-8"><title>Piagam</title><style>${certCss()}${extra}</style>${pages}`;
+function openPrint(html) { const w = open('', '_blank'); if (!w) return alert('Pop-up diblokir browser. Izinkan pop-up untuk situs ini lalu coba lagi.'); w.document.write(html + '<script>onload=()=>setTimeout(()=>print(),700)<\/script>'); w.document.close(); }
+function drawTpl() {
+  const grid = $('#tplgrid'), b = certBase(), key = JSON.stringify([b.c, b.logos, b.bg.length]);
+  if (!grid.children.length) {
+    grid.innerHTML = Object.entries(TPLS).map(([k, n]) => `<div class="tplc" data-tpl="${k}"><div class="tplv"><iframe title="${n}"></iframe></div>${n}</div>`).join('');
+    grid.querySelectorAll('.tplv').forEach(v => new ResizeObserver(() => { const f = v.firstChild; if (v.clientWidth) f.style.transform = `scale(${v.clientWidth / 794})`; }).observe(v));
+  }
+  grid.querySelectorAll('.tplc').forEach(el => { el.classList.toggle('on', el.dataset.tpl === CT.tpl);
+    if (key !== tplKey) el.querySelector('iframe').srcdoc = certDoc(certPage({ ...b, tpl: el.dataset.tpl, ...SAMPLE }), 'body{background:#fff}.p{margin:0}'); });
+  tplKey = key; $('#customBox').classList.toggle('hide', CT.tpl !== 'custom');
+  $('#ccol').value = CT.color; $('#chead').checked = CT.head; $('#clogo').checked = CT.logo;
+  $('#cbgpv').innerHTML = b.bg ? `<img src="${b.bg}" alt="" style="height:90px;border:1px solid var(--line);vertical-align:middle;border-radius:4px"> Latar kustom tersimpan. <button type="button" class="sm bad" id="cbgdel">Hapus latar</button>` : 'Belum ada latar kustom yang diunggah.';
+}
+$('#tplgrid').onclick = e => { const c = e.target.closest('[data-tpl]'); if (c) { CT.tpl = c.dataset.tpl; drawTpl(); } };
+$('#ccol').oninput = () => { CT.color = $('#ccol').value; drawTpl(); };
+$('#chead').onchange = () => { CT.head = $('#chead').checked; drawTpl(); };
+$('#clogo').onchange = () => { CT.logo = $('#clogo').checked; drawTpl(); };
+let tplT; $('#kfields').addEventListener('input', () => { clearTimeout(tplT); tplT = setTimeout(drawTpl, 400); });
+$('#tplsave').onclick = async () => { try { await api('admin/settings', 'PUT', { cert: JSON.stringify(collectCert()) }); $('#tplm').textContent = 'Tersimpan.'; load(); } catch (x) { alert(x.message); } };
+$('#tplprint').onclick = () => { const b = certBase(); if (b.tpl === 'custom' && !b.bg) return alert('Unggah dulu latar piagam kustom.'); openPrint(certDoc(certPage({ ...b, ...SAMPLE }))); };
+$('#cbgpv').onclick = async e => { if (e.target.id === 'cbgdel' && confirm('Hapus latar kustom?')) { await api('admin/settings', 'PUT', { cert_bg: '' }); load(); } };
+$('#cbg').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (!/^image\/(png|jpeg)$/.test(f.type)) return alert('Format berkas harus PNG atau JPG.');
+  if (f.size > 12e6) return alert('Ukuran berkas maksimal 12 MB.');
+  const im = await new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = URL.createObjectURL(f); });
+  if (!im) return alert('Gambar tidak dapat dibaca.');
+  const r = im.height / im.width;
+  if (Math.abs(r - 1.4142) > 0.035) return alert(`Rasio gambar harus A4 potret (lebar : tinggi = 1 : 1,414). Gambar Anda ${im.width} × ${im.height} px (rasio 1 : ${r.toFixed(3)}).`);
+  if (im.width < 900) return alert('Resolusi terlalu kecil. Minimal 1240 × 1754 px (disarankan 2480 × 3508 px).');
+  const w = Math.min(im.width, 1240), h = Math.round(w * 1.4142), c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(im, 0, 0, w, h);
+  let data = c.toDataURL('image/jpeg', .85); if (data.length > 1.35e6) data = c.toDataURL('image/jpeg', .7);
+  if (data.length > 1.4e6) return alert('Gambar terlalu detail setelah dikompres. Sederhanakan latar atau perkecil ukurannya.');
+  try { CT.tpl = 'custom'; await api('admin/settings', 'PUT', { cert_bg: data, cert: JSON.stringify(collectCert()) }); load(); } catch (x2) { alert(x2.message); }
+};
+$('#gdl').onclick = () => {
+  const W = 1240, H = 1754, k = W / 210, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.strokeStyle = '#e3e8e5'; x.lineWidth = 1;
+  for (let mm = 10; mm < 297; mm += 10) { x.beginPath(); x.moveTo(0, mm * k); x.lineTo(W, mm * k); x.stroke(); }
+  for (let mm = 10; mm < 210; mm += 10) { x.beginPath(); x.moveTo(mm * k, 0); x.lineTo(mm * k, H); x.stroke(); }
+  const L = { logo: 'LOGO (opsional)', head: 'JUDUL "SERTIFIKAT" (dapat dimatikan)', no: 'NOMOR PIAGAM', org: 'KALIMAT PEMBUKA', name: 'NAMA PENERIMA', school: 'NAMA SEKOLAH', sbg: '"sebagai"', rank: 'PERINGKAT (JUARA ...)', comp: 'NAMA CABANG LOMBA', ev: 'KETERANGAN ACARA', date: 'TEMPAT, TANGGAL', sign: 'TANDA TANGAN (dua kolom)' };
+  const cols = ['#e57373', '#ffb74d', '#fff176', '#81c784', '#4db6ac', '#64b5f6', '#9575cd', '#f06292', '#a1887f', '#90a4ae', '#dce775', '#4dd0e1'];
+  Object.keys(ZN).forEach((z, i) => { const [y, h] = ZN[z]; x.globalAlpha = .45; x.fillStyle = cols[i]; x.fillRect(20 * k, y * k, 170 * k, h * k); x.globalAlpha = 1;
+    x.strokeStyle = '#333'; x.setLineDash([8, 6]); x.strokeRect(20 * k, y * k, 170 * k, h * k); x.setLineDash([]); x.fillStyle = '#222'; x.font = 'bold 22px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(L[z], W / 2, (y + h / 2) * k); });
+  x.fillStyle = '#0b5d3b'; x.textAlign = 'center'; x.textBaseline = 'top'; x.font = 'bold 26px Arial'; x.fillText('PANDUAN LATAR PIAGAM KUSTOM · A4 potret · 1240 × 1754 px (2480 × 3508 px untuk cetak tajam)', W / 2, 20);
+  x.font = '20px Arial'; x.fillStyle = '#444'; x.fillText('Kotak berwarna = area teks yang diisi otomatis. Jangan sertakan layer panduan ini saat mengekspor latar.', W / 2, H - 70); x.fillText('Biarkan area kotak polos/terang agar teks terbaca. Ekspor sebagai PNG atau JPG.', W / 2, H - 40);
+  c.toBlob(bl => { const a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = 'Panduan-Latar-Piagam-A4.png'; a.click(); });
+};
+function certItems(ents, c) { let n = +c.start || 1; const out = []; ents.filter(e => e.rank).forEach(e => e.members.forEach(m => out.push({ name: m.toUpperCase(), school: e.school.toUpperCase(), rank: e.rank, comp: e.competition.toUpperCase(), no: c.fmt.replace('{n}', String(n++).padStart(3, '0')) }))); return out; }
 // ---- Cetak piagam ----
 function printCerts(ents) {
-  const c = cert(), logos = JSON.parse(D.settings.logos || '[]'); let n = +c.start || 1, pages = '';
-  const nl = s => esc(s).replace(/\n/g, '<br>');
-  ents.filter(e => e.rank).forEach(e => e.members.forEach(m => {
-    pages += `<div class="p"><div class="tl"></div><div class="br"></div><div class="in">
-    <div class="lg">${logos.map(u => `<img src="${u}">`).join('')}</div><div class="h">SERTIFIKAT</div><div class="no">Nomor: ${esc(c.fmt.replace('{n}', String(n++).padStart(3, '0')))}</div>
-    <p class="org">${nl(c.org)}</p><div class="nm">${esc(m.toUpperCase())}</div><div class="sc">${esc(e.school.toUpperCase())}</div><p>sebagai</p>
-    <div class="rk">${esc(e.rank)}</div><div class="cp">${esc(e.competition.toUpperCase())}</div><p class="ev">${nl(c.ev)}</p><p class="dt">${esc(c.date)}</p>
-    <div class="sg"><div>${nl(c.t1)}<br><br><br><br><u><b>${esc(c.n1)}</b></u><br>${esc(c.p1)}</div><div>${nl(c.t2)}<br><br><br><br><br><u><b>${esc(c.n2)}</b></u><br>${esc(c.p2)}</div></div></div></div>`;
-  }));
-  if (!pages) return alert('Belum ada peringkat yang diisi.');
-  const w = open('', '_blank');
-  w.document.write(`<!doctype html><meta charset="utf-8"><title>Piagam</title><style>@page{size:A4;margin:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0;background:#888}
-  .p{width:210mm;height:297mm;margin:0 auto 8mm;background:linear-gradient(#fff,#f3fbf0);position:relative;overflow:hidden;page-break-after:always;font-family:Georgia,serif;text-align:center;color:#111}
-  .tl{position:absolute;top:-70mm;left:-70mm;width:140mm;height:140mm;border-radius:50%;background:linear-gradient(135deg,#0b6b3a,#9be08a)}
-  .br{position:absolute;bottom:-70mm;right:-70mm;width:140mm;height:140mm;border-radius:50%;background:linear-gradient(315deg,#0b6b3a,#9be08a)}
-  .in{position:relative;padding:16mm 22mm}.lg img{height:17mm;margin:0 4mm}.h{font:900 44pt/1.1 Trebuchet MS,Arial,sans-serif;margin-top:8mm;letter-spacing:1px}.no{font-size:11pt}
-  .org{margin:14mm 0 8mm;font-size:13pt;line-height:1.6}.nm{font:700 26pt Arial,sans-serif}.sc{font:700 20pt Arial,sans-serif}p{margin:4mm 0;font-size:12pt}
-  .rk{font:700 24pt Arial,sans-serif;margin-top:5mm}.cp{font:700 21pt Arial,sans-serif;margin-top:3mm}.ev{margin-top:12mm;line-height:1.9}.dt{margin-top:12mm}
-  .sg{display:flex;justify-content:space-between;margin-top:14mm;font-size:12pt;line-height:1.3}.sg div{width:45%}
-  @media print{body{background:none}.p{margin:0}}</style>${pages}<script>onload=()=>setTimeout(()=>print(),500)<\/script>`);
-  w.document.close();
+  const b = certBase(), items = certItems(ents, b.c); if (!items.length) return alert('Belum ada peringkat yang diisi.');
+  if (b.tpl === 'custom' && !b.bg) return alert('Template kustom dipilih tetapi latar belum diunggah.');
+  openPrint(certDoc(items.map(i => certPage({ ...b, ...i })).join('')));
 }
 $('#kp').onclick = () => { const cid = +$('#kc').value; if (!done(cid)) return alert('Piagam baru dapat dicetak setelah semua juri cabang ini menyelesaikan penilaian.'); printCerts(D.entries.filter(e => e.competition_id === cid)); };
 $('#kpa').onclick = () => { const l = D.entries.filter(e => done(e.competition_id)).sort((a, b) => a.competition_id - b.competition_id); if (!l.length) return alert('Belum ada cabang yang penilaiannya selesai.'); printCerts(l); };
