@@ -83,7 +83,7 @@ export async function onRequest({ request: req, env, params }) {
     if (p.startsWith('admin/') && p !== 'admin/login' && !(await isAdmin(req, env))) return J({ error: 'Silakan masuk sebagai admin.' }, 401);
 
     if (p === 'config') {
-      const st = await settings(db); delete st.cert;
+      const st = await settings(db); delete st.cert; delete st.cert_bg;
       return J({ settings: st, reg: { status: regStatus(st), start: st.reg_start || '', end: st.reg_end || '' }, draw: await drawInfo(db, st), schools: await all(db, 'SELECT * FROM schools ORDER BY name'),
         competitions: await all(db, 'SELECT * FROM competitions WHERE active=1 ORDER BY id'), entries: await loadEntries(db, false),
         plans: await all(db, 'SELECT * FROM plans ORDER BY date,id') });
@@ -169,10 +169,11 @@ export async function onRequest({ request: req, env, params }) {
       plans: await all(db, 'SELECT * FROM plans ORDER BY date,id'),
       judges: await all(db, 'SELECT id,competition_id,name,username,finished,finished2,room FROM judges ORDER BY id'), scores: (await all(db, 'SELECT judge_id,entry_id,stage,scores,total FROM scores')).map(r => ({ ...r, scores: JSON.parse(r.scores) })) });
     if (p === 'admin/settings' && m === 'PUT') {
-      const b = await req.json(), lim = { cert: 6000, logos: 900000, wa: 1500 }; if ('wa' in b) b.wa = waClean(b.wa);
+      const b = await req.json(), lim = { cert: 6000, logos: 900000, wa: 1500, cert_bg: 1500000 };
+      if ('cert_bg' in b) { b.cert_bg = String(b.cert_bg || ''); if (b.cert_bg && (!/^data:image\/(jpeg|png);base64,/.test(b.cert_bg) || b.cert_bg.length > 1400000)) bad('Gambar latar piagam tidak valid atau terlalu besar.'); } if ('wa' in b) b.wa = waClean(b.wa);
       if ('wa_group' in b) b.wa_group = linkOk(b.wa_group, WA_RE, 'Link grup WhatsApp');
       if ('drive_link' in b) b.drive_link = linkOk(b.drive_link, DRIVE_RE, 'Link Google Drive');
-      await db.batch(['event_name', 'event_sub', 'event_date', 'event_place', 'contact', 'open', 'allow_overlap', 'number_scope', 'cert', 'logos', 'wa', 'draw_open', 'draw_comp', 'draw_style', 'wheel_numbers', 'grades', 'req_raport', 'req_nisnss', 'reg_start', 'reg_end', 'drive_link', 'wa_group']
+      await db.batch(['event_name', 'event_sub', 'event_date', 'event_place', 'contact', 'open', 'allow_overlap', 'number_scope', 'cert', 'cert_bg', 'logos', 'wa', 'draw_open', 'draw_comp', 'draw_style', 'wheel_numbers', 'grades', 'req_raport', 'req_nisnss', 'reg_start', 'reg_end', 'drive_link', 'wa_group']
         .filter(k => k in b).map(k => db.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)').bind(k, str(b[k], lim[k] || 300))));
       return J({ ok: true });
     }
