@@ -83,6 +83,7 @@
 <div class="card"><h2>Template piagam</h2>
 <p class="mut" style="margin-top:0">Pilih salah satu dari 5 desain bawaan, atau gunakan desain sendiri dengan mengunggah latar sesuai panduan.</p>
 <div class="tplgrid" id="tplgrid"></div>
+<div class="g2"><div><label for="ctitle">Teks judul pada lembar</label><select id="ctitle"><option value="SERTIFIKAT">SERTIFIKAT</option><option value="PIAGAM">PIAGAM</option></select></div></div>
 <div id="customBox" class="hide">
 <div class="notice"><b>Format berkas latar piagam kustom</b>
 <ul style="margin:.4rem 0 .6rem 1.1rem;padding:0">
@@ -90,11 +91,11 @@
 <li>Resolusi minimal <b>1240 × 1754 px</b>, disarankan <b>2480 × 3508 px</b> (300 dpi). Maksimal 12 MB; sistem mengompres otomatis.</li>
 <li>Unggah <b>latar saja</b>: jangan menulis nama, peringkat, dan sebagainya. Teks diisi otomatis pada zona tetap.</li>
 <li>Biarkan area zona teks tetap polos atau terang agar tulisan terbaca. Unduh <b>panduan zona</b> sebagai acuan layer di Canva, Photoshop, dan sejenisnya.</li>
-<li>Jika latar sudah memuat tulisan “SERTIFIKAT”, matikan opsi judul di bawah.</li></ul>
+<li>Jika latar sudah memuat tulisan judul (“SERTIFIKAT” atau “PIAGAM”), matikan opsi judul di bawah.</li></ul>
 <button id="gdl" type="button" class="btn gold sm">Unduh panduan zona (PNG)</button></div>
 <div class="g2"><div><label for="cbg">Unggah latar piagam (PNG/JPG)</label><input id="cbg" type="file" accept="image/png,image/jpeg"></div>
 <div><label for="ccol">Warna teks</label><input id="ccol" type="color" value="#111111" style="padding:.2rem"></div></div>
-<label class="row"><input id="chead" type="checkbox" style="width:auto"> Tampilkan judul “SERTIFIKAT”</label>
+<label class="row"><input id="chead" type="checkbox" style="width:auto"> Tampilkan judul (SERTIFIKAT / PIAGAM)</label>
 <label class="row"><input id="clogo" type="checkbox" style="width:auto"> Tampilkan logo dari Pengaturan</label>
 <div id="cbgpv" class="mut" style="margin:.5rem 0"></div></div>
 <div class="row"><button id="tplsave" type="button">Simpan pilihan template</button><button id="tplprint" type="button" class="ghost">Cetak contoh piagam</button><span id="tplm" class="ok"></span></div></div>
@@ -154,7 +155,7 @@ async function load() {
   $('#srows').innerHTML = D.schools.map(s => `<tr><td>${esc(s.name)}</td><td>${E.filter(e => e.school_id === s.id).length}</td><td class="row"><button class="sm ghost" data-rs="${s.id}">Ubah nama</button><button class="sm bad" data-ds="${s.id}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="3" class="mut">Belum ada sekolah. Tambahkan di atas.</td></tr>';
   compOpts('#kc'); if (keep.k) $('#kc').value = keep.k; drawRank();
   const ct = cert(); CF.forEach(([k]) => $('#k_' + k).value = ct[k]);
-  CT = { tpl: TPLS[ct.tpl] ? ct.tpl : 'klasik', color: ct.color || '#111111', head: ct.head !== '0', logo: ct.logo !== '0' }; drawTpl();
+  CT = { tpl: TPLS[ct.tpl] ? ct.tpl : 'klasik', color: ct.color || '#111111', head: ct.head !== '0', logo: ct.logo !== '0', title: ct.title === 'PIAGAM' ? 'PIAGAM' : 'SERTIFIKAT' }; drawTpl();
   $('#s1').value = S.event_name; $('#s2').value = S.event_sub; $('#s3').value = S.event_date; $('#s4').value = S.event_place; $('#s5').value = S.contact;
   $('#s6').checked = S.open === '1'; $('#s7').value = S.allow_overlap; $('#sg').value = S.grades || '1-6'; $('#sr').value = S.req_raport || '0'; $('#sx').value = S.req_nisnss || '0'; $('#rs').value = S.reg_start || ''; $('#re').value = S.reg_end || ''; $('#dl').value = S.drive_link || ''; LOGOS = JSON.parse(S.logos || '[]'); drawLogos(); drawJury(); drawPlans(); loadWa(); drawAdmin();
 }
@@ -220,7 +221,7 @@ $('#csv').onclick = () => {
 const ZN = { logo: [16, 16], head: [35, 17], no: [53, 6], org: [63, 21], name: [90, 13], school: [104, 10], sbg: [117, 6], rank: [125, 13], comp: [139, 11], ev: [156, 30], date: [190, 7], sign: [202, 55] };
 const TPLS = { klasik: 'Klasik Hijau', elegan: 'Emas Elegan', modern: 'Modern Biru', islami: 'Islami', ceria: 'Ceria', custom: 'Kustom (unggah sendiri)' };
 const SAMPLE = { name: 'MUHAMAD RIDO', school: 'SDN CILULU 02', rank: 'JUARA 2', comp: "MUSABAQAH TILAWATIL QUR'AN PUTRA", no: '021/CONTOH/2026' };
-let CT = { tpl: 'klasik', color: '#111111', head: true, logo: true }, tplKey = '';
+let CT = { tpl: 'klasik', color: '#111111', head: true, logo: true, title: 'SERTIFIKAT' }, tplKey = '';
 const zs = k => `top:${ZN[k][0]}mm;height:${ZN[k][1]}mm`;
 function certCss() {
   const rb = 'linear-gradient(90deg,#ef5350,#ffa726,#ffee58,#66bb6a,#42a5f5,#ab47bc)', ck = 'repeating-conic-gradient(#0b5d3b 0 25%,#e0a82e 0 50%) 0 0/6.4mm 6.4mm';
@@ -253,15 +254,15 @@ function certPage(o) {
   const st = o.tpl === 'custom' ? ` style="${o.bg ? `background-image:url(${o.bg});` : ''}--tx:${esc(o.color)}"` : '';
   return `<div class="p t-${o.tpl}"${st}><div class="d1"></div><div class="d2"></div><div class="d3"></div><div class="d4"></div>
   ${o.logo && o.logos.length ? `<div class="z lg" style="${zs('logo')}">${o.logos.map(u => `<img src="${u}">`).join('')}</div>` : ''}
-  ${o.head ? `<div class="z h" style="${zs('head')}">SERTIFIKAT</div>` : ''}
+  ${o.head ? `<div class="z h" style="${zs('head')}">${esc(o.title)}</div>` : ''}
   <div class="z no" style="${zs('no')}">Nomor: ${esc(o.no)}</div><div class="z org" style="${zs('org')};font-size:${c.org.length > 180 ? 11 : 12.5}pt">${nl(c.org)}</div>
   <div class="z nm" style="${zs('name')};font-size:${fit(o.name, 26)}pt">${esc(o.name)}</div><div class="z sc" style="${zs('school')};font-size:${fit(o.school, 20)}pt">${esc(o.school)}</div>
   <div class="z sb" style="${zs('sbg')}">sebagai</div><div class="z rk" style="${zs('rank')}">${esc(o.rank)}</div><div class="z cp" style="${zs('comp')};font-size:${fit(o.comp, 21)}pt">${esc(o.comp)}</div>
   <div class="z ev" style="${zs('ev')}">${nl(c.ev)}</div><div class="z dt" style="${zs('date')}">${esc(c.date)}</div>
   <div class="z sg" style="${zs('sign')}"><div><div class="tt">${nl(c.t1)}</div><div class="gap"></div><u><b>${esc(c.n1)}</b></u><div>${esc(c.p1)}</div></div><div><div class="tt">${nl(c.t2)}</div><div class="gap"></div><u><b>${esc(c.n2)}</b></u><div>${esc(c.p2)}</div></div></div></div>`;
 }
-function collectCert() { const o = {}; CF.forEach(([k]) => o[k] = $('#k_' + k).value); return { ...o, tpl: CT.tpl, color: CT.color, head: CT.head ? '1' : '0', logo: CT.logo ? '1' : '0' }; }
-function certBase() { const c = collectCert(); return { c, tpl: c.tpl, color: c.color, head: c.head !== '0', logo: c.logo !== '0', logos: JSON.parse(D.settings.logos || '[]'), bg: D.settings.cert_bg || '' }; }
+function collectCert() { const o = {}; CF.forEach(([k]) => o[k] = $('#k_' + k).value); return { ...o, tpl: CT.tpl, color: CT.color, head: CT.head ? '1' : '0', logo: CT.logo ? '1' : '0', title: CT.title }; }
+function certBase() { const c = collectCert(); return { c, tpl: c.tpl, title: c.title === 'PIAGAM' ? 'PIAGAM' : 'SERTIFIKAT', color: c.color, head: c.head !== '0', logo: c.logo !== '0', logos: JSON.parse(D.settings.logos || '[]'), bg: D.settings.cert_bg || '' }; }
 const certDoc = (pages, extra = '') => `<!doctype html><meta charset="utf-8"><title>Piagam</title><style>${certCss()}${extra}</style>${pages}`;
 function openPrint(html) { const w = open('', '_blank'); if (!w) return alert('Pop-up diblokir browser. Izinkan pop-up untuk situs ini lalu coba lagi.'); w.document.write(html + '<script>onload=()=>setTimeout(()=>print(),700)<\/script>'); w.document.close(); }
 function drawTpl() {
@@ -273,10 +274,11 @@ function drawTpl() {
   grid.querySelectorAll('.tplc').forEach(el => { el.classList.toggle('on', el.dataset.tpl === CT.tpl);
     if (key !== tplKey) el.querySelector('iframe').srcdoc = certDoc(certPage({ ...b, tpl: el.dataset.tpl, ...SAMPLE }), 'body{background:#fff}.p{margin:0}'); });
   tplKey = key; $('#customBox').classList.toggle('hide', CT.tpl !== 'custom');
-  $('#ccol').value = CT.color; $('#chead').checked = CT.head; $('#clogo').checked = CT.logo;
+  $('#ctitle').value = CT.title; $('#ccol').value = CT.color; $('#chead').checked = CT.head; $('#clogo').checked = CT.logo;
   $('#cbgpv').innerHTML = b.bg ? `<img src="${b.bg}" alt="" style="height:90px;border:1px solid var(--line);vertical-align:middle;border-radius:4px"> Latar kustom tersimpan. <button type="button" class="sm bad" id="cbgdel">Hapus latar</button>` : 'Belum ada latar kustom yang diunggah.';
 }
 $('#tplgrid').onclick = e => { const c = e.target.closest('[data-tpl]'); if (c) { CT.tpl = c.dataset.tpl; drawTpl(); } };
+$('#ctitle').onchange = () => { CT.title = $('#ctitle').value; drawTpl(); };
 $('#ccol').oninput = () => { CT.color = $('#ccol').value; drawTpl(); };
 $('#chead').onchange = () => { CT.head = $('#chead').checked; drawTpl(); };
 $('#clogo').onchange = () => { CT.logo = $('#clogo').checked; drawTpl(); };
@@ -304,7 +306,7 @@ $('#gdl').onclick = () => {
   x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.strokeStyle = '#e3e8e5'; x.lineWidth = 1;
   for (let mm = 10; mm < 297; mm += 10) { x.beginPath(); x.moveTo(0, mm * k); x.lineTo(W, mm * k); x.stroke(); }
   for (let mm = 10; mm < 210; mm += 10) { x.beginPath(); x.moveTo(mm * k, 0); x.lineTo(mm * k, H); x.stroke(); }
-  const L = { logo: 'LOGO (opsional)', head: 'JUDUL "SERTIFIKAT" (dapat dimatikan)', no: 'NOMOR PIAGAM', org: 'KALIMAT PEMBUKA', name: 'NAMA PENERIMA', school: 'NAMA SEKOLAH', sbg: '"sebagai"', rank: 'PERINGKAT (JUARA ...)', comp: 'NAMA CABANG LOMBA', ev: 'KETERANGAN ACARA', date: 'TEMPAT, TANGGAL', sign: 'TANDA TANGAN (dua kolom)' };
+  const L = { logo: 'LOGO (opsional)', head: 'JUDUL "SERTIFIKAT" / "PIAGAM" (dapat dimatikan)', no: 'NOMOR PIAGAM', org: 'KALIMAT PEMBUKA', name: 'NAMA PENERIMA', school: 'NAMA SEKOLAH', sbg: '"sebagai"', rank: 'PERINGKAT (JUARA ...)', comp: 'NAMA CABANG LOMBA', ev: 'KETERANGAN ACARA', date: 'TEMPAT, TANGGAL', sign: 'TANDA TANGAN (dua kolom)' };
   const cols = ['#e57373', '#ffb74d', '#fff176', '#81c784', '#4db6ac', '#64b5f6', '#9575cd', '#f06292', '#a1887f', '#90a4ae', '#dce775', '#4dd0e1'];
   Object.keys(ZN).forEach((z, i) => { const [y, h] = ZN[z]; x.globalAlpha = .45; x.fillStyle = cols[i]; x.fillRect(20 * k, y * k, 170 * k, h * k); x.globalAlpha = 1;
     x.strokeStyle = '#333'; x.setLineDash([8, 6]); x.strokeRect(20 * k, y * k, 170 * k, h * k); x.setLineDash([]); x.fillStyle = '#222'; x.font = 'bold 22px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(L[z], W / 2, (y + h / 2) * k); });
