@@ -53,6 +53,20 @@ const WA_RE = /^https:\/\/(chat\.whatsapp\.com|whatsapp\.com\/channel|wa\.me)\//
 const linkOk = (v, re, label) => { v = str(v, 300); if (v && !re.test(v)) bad(label + ' tidak valid.'); return v; };
 const ts7 = t => t ? new Date(t + ':00+07:00').getTime() : 0;
 const regStatus = st => { const n = Date.now(), a = ts7(st.reg_start), z = ts7(st.reg_end); if (st.open !== '1') return 'closed'; if (a && n < a) return 'soon'; if (z && n > z) return 'ended'; return 'open'; };
+// Nilai akhir = jumlah dari rata-rata tiap kriteria (rata-rata hanya dari juri yang menilai kriteria tsb)
+const finalTotals = (raw, n) => {
+  const m = new Map();
+  for (const r of raw) { let e = m.get(r.id); if (!e) m.set(r.id, e = { id: r.id, room: r.room, s: Array.from({ length: n }, () => []) });
+    JSON.parse(r.scores).forEach((v, k) => { if (v != null && e.s[k]) e.s[k].push(+v); }); }
+  return [...m.values()].map(e => ({ id: e.id, room: e.room, a: Math.round(e.s.reduce((t, l) => t + (l.length ? l.reduce((x, y) => x + y, 0) / l.length : 0), 0) * 100) / 100 })).sort((a, b) => b.a - a.a);
+};
+const jcrits = j => { try { return JSON.parse(j.crit || '[]'); } catch { return []; } };
+const uncovered = (cr, js) => (cr.find(k => !js.some(j => { const a = jcrits(j); return !a.length || a.includes(k.name); })) || {}).name || '';
+const jcrit = async (db, cid, v) => {
+  const c = (await all(db, 'SELECT criteria FROM competitions WHERE id=?', cid))[0], names = JSON.parse((c && c.criteria) || '[]').map(k => k.name);
+  const pick = (Array.isArray(v) ? v : []).map(x => str(x, 60)).filter(x => names.includes(x));
+  return JSON.stringify(pick.length === names.length ? [] : pick);
+};
 const waClean = v => {
   let a = []; try { a = JSON.parse(v); } catch {}
   return JSON.stringify((Array.isArray(a) ? a : []).slice(0, 3).map(w => {
@@ -167,7 +181,7 @@ export async function onRequest({ request: req, env, params }) {
     if (p === 'admin/data') return J({ settings: await settings(db), draw: await drawInfo(db, await settings(db)), schools: await all(db, 'SELECT * FROM schools ORDER BY name'),
       competitions: await all(db, 'SELECT * FROM competitions ORDER BY id'), entries: await loadEntries(db, true),
       plans: await all(db, 'SELECT * FROM plans ORDER BY date,id'),
-      judges: await all(db, 'SELECT id,competition_id,name,username,finished,finished2,room FROM judges ORDER BY id'), scores: (await all(db, 'SELECT judge_id,entry_id,stage,scores,total FROM scores')).map(r => ({ ...r, scores: JSON.parse(r.scores) })) });
+      judges: await all(db, 'SELECT id,competition_id,name,username,finished,finished2,room,crit FROM judges ORDER BY id'), scores: (await all(db, 'SELECT judge_id,entry_id,stage,scores,total FROM scores')).map(r => ({ ...r, scores: JSON.parse(r.scores) })) });
     if (p === 'admin/settings' && m === 'PUT') {
       const b = await req.json(), lim = { cert: 6000, logos: 900000, wa: 1500, cert_bg: 1500000 };
       if ('cert_bg' in b) { b.cert_bg = String(b.cert_bg || ''); if (b.cert_bg && (!/^data:image\/(jpeg|png);base64,/.test(b.cert_bg) || b.cert_bg.length > 1400000)) bad('Gambar latar piagam tidak valid atau terlalu besar.'); } if ('wa' in b) b.wa = waClean(b.wa);
@@ -245,7 +259,8 @@ export async function onRequest({ request: req, env, params }) {
         if (c.cur_stage !== 1) bad('Babak final sudah dimulai.');
         if (!js.length || js.some(j => !j.finished)) bad('Semua juri harus menyelesaikan penilaian penyisihan lebih dulu.');
         const n = int(b.n, c.finalists, 1);
-        const rows = await all(db, 'SELECT e.id, e.room, AVG(s.total) a FROM entries e JOIN scores s ON s.entry_id=e.id AND s.stage=1 WHERE e.competition_id=? GROUP BY e.id ORDER BY a DESC', cid);
+        const crl = JSON.parse(c.criteria || '[]'), unc = uncovered(crl, js); if (unc) bad(`Kriteria "${unc}" belum ditugaskan ke juri mana pun.`);
+        const rows = finalTotals(await all(db, 'SELECT e.id, e.room, s.scores FROM entries e JOIN scores s ON s.entry_id=e.id AND s.stage=1 WHERE e.competition_id=?', cid), crl.length);
         if (!rows.length) bad('Belum ada nilai penyisihan.');
         const byRoom = c.fin_mode === 'room' && c.rooms > 1;
         if (byRoom && rows.some(r => !r.room)) bad('Masih ada peserta yang belum ditetapkan ruangannya.');
@@ -282,7 +297,7 @@ export async function onRequest({ request: req, env, params }) {
       if (!/^[a-z0-9._-]{3,30}$/.test(un)) bad('Username 3–30 karakter (huruf, angka, titik, strip).');
       if (pw.length < 4) bad('Kata sandi minimal 4 karakter.');
       const salt = hex(crypto.getRandomValues(new Uint8Array(12)));
-      try { await db.prepare('INSERT INTO judges (competition_id,name,username,salt,pass,room) VALUES (?,?,?,?,?,?)').bind(+b.competition_id, str(b.name, 80), un, salt, await hash(pw, salt), int(b.room, 0)).run(); }
+      try { await db.prepare('INSERT INTO judges (competition_id,name,username,salt,pass,room,crit) VALUES (?,?,?,?,?,?,?)').bind(+b.competition_id, str(b.name, 80), un, salt, await hash(pw, salt), int(b.room, 0), await jcrit(db, +b.competition_id, b.crit)).run(); }
       catch { bad('Username sudah dipakai.'); }
       return J({ ok: true });
     }
@@ -291,7 +306,7 @@ export async function onRequest({ request: req, env, params }) {
       else if (m === 'PUT') {
         const b = await req.json(), un = str(b.username, 30).toLowerCase();
         if (!/^[a-z0-9._-]{3,30}$/.test(un) || !str(b.name, 80)) bad('Nama atau username tidak valid.');
-        try { await db.prepare('UPDATE judges SET competition_id=?,name=?,username=?,room=? WHERE id=?').bind(+b.competition_id, str(b.name, 80), un, int(b.room, 0), x[1]).run(); } catch { bad('Username sudah dipakai.'); }
+        try { await db.prepare('UPDATE judges SET competition_id=?,name=?,username=?,room=?,crit=? WHERE id=?').bind(+b.competition_id, str(b.name, 80), un, int(b.room, 0), await jcrit(db, +b.competition_id, b.crit), x[1]).run(); } catch { bad('Username sudah dipakai.'); }
         if (b.password) { if (String(b.password).length < 4) bad('Kata sandi minimal 4 karakter.'); const salt = hex(crypto.getRandomValues(new Uint8Array(12)));
           await db.prepare('UPDATE judges SET salt=?,pass=? WHERE id=?').bind(salt, await hash(String(b.password), salt), x[1]).run(); }
       } else if (m === 'DELETE') await db.prepare('DELETE FROM judges WHERE id=?').bind(x[1]).run();
@@ -310,13 +325,13 @@ export async function onRequest({ request: req, env, params }) {
       const jid = await judgeId(req, env), j = jid && (await all(db, 'SELECT * FROM judges WHERE id=?', jid))[0];
       if (!j) return J({ error: 'Silakan masuk sebagai juri.' }, 401);
       const c = (await all(db, 'SELECT * FROM competitions WHERE id=?', j.competition_id))[0], st = await settings(db), t0 = startAt(st, c), started = Date.now() >= t0;
-      const cr = JSON.parse(c.criteria || '[]'), stage = c.stages === 2 ? c.cur_stage : 1, fin = !!(stage === 2 ? j.finished2 : j.finished);
+      const crAll = JSON.parse(c.criteria || '[]'), jcn = jcrits(j), idx = crAll.map((_, i) => i).filter(i => !jcn.length || jcn.includes(crAll[i].name)), cr = idx.map(i => crAll[i]), stage = c.stages === 2 ? c.cur_stage : 1, fin = !!(stage === 2 ? j.finished2 : j.finished);
       if (p === 'judge/data') {
-        const sc = Object.fromEntries((await all(db, 'SELECT entry_id,scores FROM scores WHERE judge_id=? AND stage=?', jid, stage)).map(r => [r.entry_id, JSON.parse(r.scores)]));
+        const sc = Object.fromEntries((await all(db, 'SELECT entry_id,scores FROM scores WHERE judge_id=? AND stage=?', jid, stage)).map(r => { const a = JSON.parse(r.scores), mm = idx.map(i => a[i] ?? null); return [r.entry_id, mm.every(v => v == null) ? null : mm]; }));
         const ce = (await loadEntries(db, false)).filter(e => e.competition_id === c.id);
         const entries = ce.filter(e => stage === 1 ? (!j.room || e.room === j.room) : e.finalist).map(e => ({ id: e.id, school: e.school, number: e.number, members: e.members, scores: sc[e.id] || null }));
         entries.sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9) || a.school.localeCompare(b.school));
-        return J({ judge: { name: j.name, finished: fin, room: j.room }, competition: { name: c.name, type: c.type, schedule: c.schedule, criteria: cr, stages: c.stages, stage, rooms: c.rooms }, started, start_at: new Date(t0 + 7 * 3600e3).toISOString().slice(0, 10), entries, event: st.event_name, ev: { name: st.event_name, sub: st.event_sub, date: st.event_date, place: st.event_place, logos: st.logos }, reg_status: regStatus(st),
+        return J({ judge: { name: j.name, finished: fin, room: j.room }, competition: { name: c.name, type: c.type, schedule: c.schedule, criteria: cr, all_criteria: crAll.length, stages: c.stages, stage, rooms: c.rooms }, started, start_at: new Date(t0 + 7 * 3600e3).toISOString().slice(0, 10), entries, event: st.event_name, ev: { name: st.event_name, sub: st.event_sub, date: st.event_date, place: st.event_place, logos: st.logos }, reg_status: regStatus(st),
           attendance: ce.map(e => ({ school: e.school, number: e.number, room: e.room, members: e.members })) });
       }
       if (p === 'judge/scores' && m === 'PUT') {
@@ -328,7 +343,7 @@ export async function onRequest({ request: req, env, params }) {
           if (!ids.has(+r.entry_id)) bad('Peserta tidak termasuk cabang Anda.');
           const v = (r.scores || []).map(Number);
           if (v.length !== cr.length || v.some((n, i) => !Number.isFinite(n) || n < (cr[i].min || 0) || n > cr[i].max)) bad(`Nilai harus angka dalam batas tiap kriteria (${cr.map(k => k.name + ' ' + (k.min || 0) + '–' + k.max).join(', ')}).`);
-          st2.push(db.prepare('INSERT OR REPLACE INTO scores (judge_id,entry_id,stage,scores,total) VALUES (?,?,?,?,?)').bind(jid, +r.entry_id, stage, JSON.stringify(v), Math.round(v.reduce((a, b) => a + b, 0) * 100) / 100));
+          st2.push(db.prepare('INSERT OR REPLACE INTO scores (judge_id,entry_id,stage,scores,total) VALUES (?,?,?,?,?)').bind(jid, +r.entry_id, stage, JSON.stringify(crAll.map((_, g) => { const k = idx.indexOf(g); return k < 0 ? null : v[k]; })), Math.round(v.reduce((a, b) => a + b, 0) * 100) / 100));
         }
         if (st2.length) await db.batch(st2);
         return J({ ok: true, saved: st2.length });
