@@ -61,9 +61,10 @@
 <div><label for="ju">Username</label><input id="ju" required maxlength="30" autocomplete="off"></div>
 <div><label for="jp">Kata sandi (saat ubah: kosongkan bila tidak diganti)</label><input id="jp" autocomplete="off"></div>
 <div><label for="jrm">Ruangan (untuk cabang penyisihan berruangan)</label><select id="jrm"><option value="0">Semua ruangan / tidak dibatasi</option><option value="1">Ruang 1</option><option value="2">Ruang 2</option><option value="3">Ruang 3</option><option value="4">Ruang 4</option><option value="5">Ruang 5</option><option value="6">Ruang 6</option></select></div></div>
+<div id="jcritbox" class="hide"><label>Kriteria yang dinilai juri ini</label><div id="jcrit"></div><p class="mut" style="margin:.3rem 0 0">Centang semua = juri menilai seluruh kriteria. Satu kriteria boleh dinilai beberapa juri (nilainya dirata-rata); kriteria yang tidak dicentang tidak dapat dilihat atau diisi juri ini.</p></div>
 <p id="jm" class="err"></p><div class="row"><button>Simpan juri</button><button type="button" id="jx" class="ghost hide">Batal ubah</button></div>
 <p class="mut">Juri masuk melalui halaman <b>/judge.html</b>. Satu cabang boleh punya beberapa juri; nilai akhir adalah rata-rata total nilai semua juri.</p></form>
-<div class="card scroll"><table><thead><tr><th>Juri</th><th>Username</th><th>Cabang</th><th>Dinilai</th><th>Status</th><th></th></tr></thead><tbody id="jrows"></tbody></table></div>
+<div class="card scroll"><table><thead><tr><th>Juri</th><th>Username</th><th>Cabang</th><th>Kriteria</th><th>Dinilai</th><th>Status</th><th></th></tr></thead><tbody id="jrows"></tbody></table></div>
 <div class="card"><h2>Rekap nilai</h2><div class="row"><select id="jr" style="max-width:340px"></select><select id="jsg" class="hide" style="max-width:200px"><option value="1">Penyisihan</option><option value="2">Final</option></select></div>
 <div id="jstg" class="row" style="margin:.6rem 0"></div><div class="scroll"><table id="jres"></table></div></div></section>
 
@@ -179,6 +180,7 @@ $('#ctype').onchange();
 const resetC = () => { $('#cf').reset(); $('#cid').value = ''; $('#cft').textContent = 'Tambah cabang lomba'; $('#cx').classList.add('hide'); $('#ctype').onchange(); };
 $('#cx').onclick = resetC;
 $('#cf').onsubmit = async e => { e.preventDefault(); $('#cm').textContent = '';
+  { const bad = JSON.parse(critParse($('#ccrit').value)).filter(k => k.min >= k.max).map(k => k.name); if (bad.length && !confirm('Nilai minimum sama dengan nilai maksimum pada kriteria berikut, sehingga juri hanya dapat mengisi satu nilai tetap:\n\n• ' + bad.join('\n• ') + '\n\nFormat penulisan: Nama | nilai minimum | nilai maksimum. Tetap simpan?')) return; }
   const b = { name: $('#cn').value, type: $('#ctype').value, team_min: $('#cmin').value, team_max: $('#cmax').value, schedule: $('#csch').value, description: $('#cd').value, active: $('#ca').checked, criteria: critParse($('#ccrit').value), stages: $('#cst').value, finalists: $('#cfn').value, wa_group: $('#cwg').value, rooms: $('#crm').value, fin_mode: $('#cfm').value }, id = $('#cid').value;
   try { await api(id ? 'admin/competitions/' + id : 'admin/competitions', id ? 'PUT' : 'POST', b); resetC(); load(); } catch (x) { $('#cm').textContent = x.message; } };
 $('#sadd').onclick = async () => { await api('admin/schools', 'POST', { names: $('#sn').value }); $('#sn').value = ''; load(); };
@@ -196,7 +198,7 @@ document.addEventListener('click', async e => {
       $('#pft').textContent = 'Ubah tahapan'; $('#px').classList.remove('hide'); scrollTo({ top: 0, behavior: 'smooth' }); }
     if (t.dj && confirm('Hapus juri ini beserta nilainya?')) { await api('admin/judges/' + t.dj, 'DELETE'); load(); }
     if (t.ro && confirm('Buka kunci agar juri dapat mengubah nilai lagi?')) { await api('admin/judges/' + t.ro + '/reopen', 'POST'); load(); }
-    if (t.ej) { const j = D.judges.find(x => x.id == t.ej); $('#jid').value = j.id; $('#jc').value = j.competition_id; $('#jn').value = j.name; $('#ju').value = j.username; $('#jp').value = ''; $('#jrm').value = j.room || 0;
+    if (t.ej) { const j = D.judges.find(x => x.id == t.ej); $('#jid').value = j.id; $('#jc').value = j.competition_id; $('#jn').value = j.name; $('#ju').value = j.username; $('#jp').value = ''; $('#jrm').value = j.room || 0; jcritDraw(JSON.parse(j.crit || '[]'));
       $('#jft').textContent = 'Ubah juri'; $('#jx').classList.remove('hide'); scrollTo({ top: 0, behavior: 'smooth' }); }
     if (t.ec) { const c = D.competitions.find(x => x.id == t.ec);
       $('#cid').value = c.id; $('#cn').value = c.name; $('#ctype').value = c.type; $('#cmin').value = c.team_min; $('#cmax').value = c.team_max; $('#csch').value = c.schedule; $('#cd').value = c.description; $('#ca').checked = !!c.active; $('#ccrit').value = JSON.parse(c.criteria || '[]').map(k => k.name + ' | ' + (k.min || 0) + ' | ' + k.max).join('\n'); $('#cst').value = c.stages || 1; $('#cfn').value = c.finalists || 6; $('#cwg').value = c.wa_group || ''; $('#crm').value = c.rooms || 1; $('#cfm').value = c.fin_mode || 'overall'; $('#cst').onchange();
@@ -325,6 +327,16 @@ $('#kp').onclick = () => { const cid = +$('#kc').value; if (!done(cid)) return a
 $('#kpa').onclick = () => { const l = D.entries.filter(e => done(e.competition_id)).sort((a, b) => a.competition_id - b.competition_id); if (!l.length) return alert('Belum ada cabang yang penilaiannya selesai.'); printCerts(l); };
 
 // ---- Juri & nilai ----
+let jcritKey = '';
+const jkey = () => { const c = D.competitions.find(x => x.id === +$('#jc').value); return $('#jc').value + '|' + (c ? c.criteria : ''); };
+function jcritDraw(sel) {
+  const c = D.competitions.find(x => x.id === +$('#jc').value), cr = c ? JSON.parse(c.criteria || '[]') : [], all = !sel || !sel.length;
+  $('#jcritbox').classList.toggle('hide', !cr.length);
+  $('#jcrit').innerHTML = cr.map(k => `<label class="row" style="font-weight:400;margin:.15rem 0"><input type="checkbox" data-jc="${esc(k.name)}" style="width:auto" ${all || sel.includes(k.name) ? 'checked' : ''}> ${esc(k.name)} <span class="mut">(${k.min || 0}–${k.max})</span></label>`).join('');
+  jcritKey = jkey();
+}
+$('#jc').onchange = () => jcritDraw([]);
+const critLabel = (j, c) => { let a = []; try { a = JSON.parse(j.crit || '[]'); } catch {} const all = c ? JSON.parse(c.criteria || '[]') : []; return a.length ? a.map(esc).join('; ') : (all.length ? 'Semua kriteria' : '–'); };
 const stageOf = c => c && c.stages === 2 ? c.cur_stage : 1;
 const jfin = (j, c) => c && c.stages === 2 ? j.finished2 : j.finished;
 function critParse(t) {
@@ -332,10 +344,12 @@ function critParse(t) {
 }
 const lk = (u, legacy, id, k, t) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>` : legacy ? `<a href="/api/admin/member/${id}/${k}" target="_blank">${t}</a>` : '';
 function results(cid, st) {
-  const c = D.competitions.find(x => x.id === cid) || {}, js = D.judges.filter(j => j.competition_id === cid); st = st || stageOf(c);
+  const c = D.competitions.find(x => x.id === cid) || {}, js = D.judges.filter(j => j.competition_id === cid), n = JSON.parse(c.criteria || '[]').length; st = st || stageOf(c);
+  // nilai akhir = jumlah rata-rata tiap kriteria (rata-rata hanya dari juri yang menilai kriteria tsb)
   const rows = D.entries.filter(e => e.competition_id === cid && (st === 1 || e.finalist)).map(e => {
-    const t = js.map(j => (D.scores.find(s => s.judge_id === j.id && s.entry_id === e.id && s.stage === st) || {}).total), got = t.filter(x => x != null);
-    return { e, t, avg: got.length ? got.reduce((a, b) => a + b, 0) / got.length : null };
+    const sc = js.map(j => D.scores.find(s => s.judge_id === j.id && s.entry_id === e.id && s.stage === st)), t = sc.map(x => x ? x.total : undefined);
+    const per = Array.from({ length: n }, (_, k) => { const v = sc.map(x => x && x.scores ? x.scores[k] : null).filter(v => v != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; }), got = per.filter(v => v != null);
+    return { e, t, avg: got.length ? Math.round(got.reduce((a, b) => a + b, 0) * 100) / 100 : null };
   }).sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1));
   rows.forEach(r => { r.pos = r.avg == null ? null : 1 + rows.findIndex(x => x.avg === r.avg); r.rpos = r.avg == null ? null : 1 + rows.filter(x => x.e.room === r.e.room).findIndex(x => x.avg === r.avg); });
   return { js, rows, st, c };
@@ -349,19 +363,22 @@ function updKstat() {
 }
 function drawJury() {
   const cm = Object.fromEntries(D.competitions.map(c => [c.id, c])), keep = $('#jr').value, keepS = $('#jsg').value;
-  compOpts('#jc'); compOpts('#jr'); if (keep) $('#jr').value = keep;
+  const keepC = $('#jc').value; compOpts('#jc'); if (keepC) $('#jc').value = keepC; compOpts('#jr'); if (keep) $('#jr').value = keep;
+  if (jkey() !== jcritKey) jcritDraw([]);
   $('#jrows').innerHTML = D.judges.map(j => { const c = cm[j.competition_id], st = stageOf(c);
     const nDone = D.scores.filter(s => s.judge_id === j.id && s.stage === st).length, nAll = D.entries.filter(e => e.competition_id === j.competition_id && (st === 1 ? (!j.room || e.room === j.room) : e.finalist)).length;
-    return `<tr><td>${esc(j.name)}</td><td>${esc(j.username)}</td><td>${esc(c?.name)}${c?.stages === 2 ? `<div class="mut">${st === 2 ? 'Babak final' : 'Babak penyisihan'}${j.room && st === 1 ? ' · Ruang ' + j.room : ''}</div>` : ''}</td>
+    return `<tr><td>${esc(j.name)}</td><td>${esc(j.username)}</td><td>${esc(c?.name)}${c?.stages === 2 ? `<div class="mut">${st === 2 ? 'Babak final' : 'Babak penyisihan'}${j.room && st === 1 ? ' · Ruang ' + j.room : ''}</div>` : ''}</td><td class="mut" style="max-width:260px">${critLabel(j, c)}</td>
     <td>${nDone}/${nAll}</td><td>${jfin(j, c) ? '<span class="ok">Selesai (terkunci)</span>' : 'Belum selesai'}</td>
-    <td class="row"><button class="sm ghost" data-ej="${j.id}">Ubah</button>${jfin(j, c) ? `<button class="sm ghost" data-ro="${j.id}">Buka kunci</button>` : ''}<button class="sm bad" data-dj="${j.id}">Hapus</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="mut">Belum ada juri.</td></tr>';
+    <td class="row"><button class="sm ghost" data-ej="${j.id}">Ubah</button>${jfin(j, c) ? `<button class="sm ghost" data-ro="${j.id}">Buka kunci</button>` : ''}<button class="sm bad" data-dj="${j.id}">Hapus</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="mut">Belum ada juri.</td></tr>';
   const cid = +$('#jr').value, c = cm[cid]; if (!c) { $('#jres').innerHTML = ''; $('#jstg').innerHTML = ''; $('#jsg').classList.add('hide'); return; }
   $('#jsg').classList.toggle('hide', c.stages !== 2); if (c.stages === 2 && keepS) $('#jsg').value = keepS; if (c.stages !== 2) $('#jsg').value = '1';
   const st = c.stages === 2 ? +$('#jsg').value : 1, r = results(cid, st), fc = D.entries.filter(e => e.competition_id === cid && e.finalist).length;
   $('#jstg').innerHTML = c.stages === 2 ? `<span class="mut">Penyisihan + Final · babak aktif: <b>${c.cur_stage === 2 ? 'Final' : 'Penyisihan'}</b> · finalis: ${fc}/${c.finalists}</span>` +
     (c.cur_stage === 1 ? (c.rooms > 1 ? '<button class="sm ghost" id="jra">Bagi ruangan otomatis</button><button class="sm ghost" id="jrc">Kosongkan ruangan</button>' : '') + `<button class="sm ghost" id="jfa">Tetapkan finalis (${c.fin_mode === 'room' && c.rooms > 1 ? c.finalists + ' teratas per ruangan' : c.finalists + ' teratas'})</button><button class="sm" id="jsf">Mulai babak final</button>` : '<button class="sm ghost" id="jbp">Kembali ke penyisihan</button>') : '';
+  { const cn = JSON.parse(c.criteria || '[]'), js2 = D.judges.filter(j => j.competition_id === cid), unc = cn.filter(k => !js2.some(j => { let a = []; try { a = JSON.parse(j.crit || '[]'); } catch {} return !a.length || a.includes(k.name); })).map(k => k.name);
+    if (unc.length) $('#jstg').innerHTML = `<span class="err">⚠ Kriteria belum ditugaskan ke juri mana pun: ${esc(unc.join('; '))}</span>` + $('#jstg').innerHTML; }
   const finCol = c.stages === 2 && st === 1, rmCol = c.stages === 2 && c.rooms > 1 && st === 1;
-  $('#jres').innerHTML = `<thead><tr><th>Peringkat</th><th>No.</th><th>Sekolah</th><th>Peserta</th>${rmCol ? '<th>Ruang</th>' : ''}${r.js.map(j => `<th>${esc(j.name)}${(st === 2 ? j.finished2 : j.finished) ? ' ✓' : ''}</th>`).join('')}<th>Rata-rata</th>${rmCol ? '<th>Peringkat ruang</th>' : ''}${finCol ? '<th>Finalis</th>' : ''}</tr></thead><tbody>` +
+  $('#jres').innerHTML = `<thead><tr><th>Peringkat</th><th>No.</th><th>Sekolah</th><th>Peserta</th>${rmCol ? '<th>Ruang</th>' : ''}${r.js.map(j => `<th>${esc(j.name)}${(st === 2 ? j.finished2 : j.finished) ? ' ✓' : ''}</th>`).join('')}<th>Nilai akhir</th>${rmCol ? '<th>Peringkat ruang</th>' : ''}${finCol ? '<th>Finalis</th>' : ''}</tr></thead><tbody>` +
     r.rows.map(x => `<tr><td>${x.pos ?? '–'}</td><td>${x.e.number ?? ''}</td><td>${esc(x.e.school)}</td><td>${x.e.members.map(esc).join(', ')}</td>${rmCol ? `<td><select data-rm="${x.e.id}" style="min-height:32px;padding:.1rem .3rem;width:auto" ${c.cur_stage === 2 ? 'disabled' : ''}><option value="0">–</option>${Array.from({ length: c.rooms }, (_, i) => `<option value="${i + 1}" ${x.e.room === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></td>` : ''}${x.t.map(v => `<td>${v ?? '–'}</td>`).join('')}<td><b>${x.avg == null ? '–' : x.avg.toFixed(2)}</b></td>${rmCol ? `<td>${x.rpos ?? '–'}</td>` : ''}${finCol ? `<td><input type="checkbox" data-fin="${x.e.id}" ${x.e.finalist ? 'checked' : ''} ${c.cur_stage === 2 ? 'disabled' : ''} style="width:auto"></td>` : ''}</tr>`).join('') + '</tbody>';
 }
 $('#jr').onchange = () => { const c = D.competitions.find(x => x.id === +$('#jr').value); $('#jsg').value = String(stageOf(c)); drawJury(); };
@@ -376,10 +393,10 @@ $('#jstg').onclick = async e => {
     load();
   } catch (x) { alert(x.message); }
 };
-const resetJ = () => { $('#jf').reset(); $('#jid').value = ''; $('#jft').textContent = 'Tambah juri'; $('#jx').classList.add('hide'); $('#jm').textContent = ''; };
+const resetJ = () => { $('#jf').reset(); jcritDraw([]); $('#jid').value = ''; $('#jft').textContent = 'Tambah juri'; $('#jx').classList.add('hide'); $('#jm').textContent = ''; };
 $('#jx').onclick = resetJ;
 $('#jf').onsubmit = async e => { e.preventDefault(); const id = $('#jid').value;
-  const b = { competition_id: $('#jc').value, name: $('#jn').value, username: $('#ju').value, password: $('#jp').value, room: $('#jrm').value };
+  const b = { competition_id: $('#jc').value, name: $('#jn').value, username: $('#ju').value, password: $('#jp').value, room: $('#jrm').value, crit: [...document.querySelectorAll('[data-jc]:checked')].map(i => i.dataset.jc) };
   try { await api(id ? 'admin/judges/' + id : 'admin/judges', id ? 'PUT' : 'POST', b); resetJ(); load(); } catch (x) { $('#jm').textContent = x.message; } };
 $('#rauto').onclick = async () => {
   const cid = +$('#kc').value; if (!done(cid)) return alert('Semua juri harus menyelesaikan penilaian terlebih dahulu (untuk cabang penyisihan: babak final).');
